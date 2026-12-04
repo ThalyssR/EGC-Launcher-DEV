@@ -77,10 +77,12 @@ jobs:
             "$hash  $($_.Name)" | Set-Content "$($_.FullName).sha256"
           }
 
+
       - name: Disponibilizar arquivos
         uses: actions/upload-artifact@v4
         with:
-        name: EGC-Launcher-DEV-Build
+          name: EGC-Launcher-DEV-Build
           path: dist/
           if-no-files-found: error
           retention-days: 30
+
