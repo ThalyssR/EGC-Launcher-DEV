@@ -1,0 +1,1 @@
+Consentimento EGC antes da autorização nativa de microfone; detecção sem captura automática; chaves de exemplo removidas e validação de segredos no hub. O popup nativo ainda pode aparecer. Fonte C# atual não disponível.

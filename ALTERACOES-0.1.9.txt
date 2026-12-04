@@ -1,0 +1,1 @@
+0.1.9 — RAM sem popup nativo; confirmações de exclusão/saída dentro do launcher; detecção e atualização de microfone e saída de áudio; fallback de saída e microfone desconectado. Sem alterações de protocolo do servidor. Teste real WebView2/Windows pendente.

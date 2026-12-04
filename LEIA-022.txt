@@ -1,0 +1,8 @@
+EGC Launcher 0.1.22 — DEV
+1. Execute Criar-EXE.cmd e indique a pasta python da instalação anterior quando solicitado.
+2. Se ainda não instalou o serviço compartilhado 0.1.21 no Azure, instale-o. Nenhuma atualização adicional do Azure é necessária para 0.1.22.
+3. Abra Amigos e party > Conta EGC / PIN. Crie uma conta EGC ou entre com o mesmo nick e PIN de outro dispositivo. Guarde o código de recuperação exibido uma única vez. O novo login invalida a sessão social anterior (uma sessão ativa por ID).
+4. O serviço compartilhado usa novos IDs. O banco antigo de DEV permanece intacto, mas não é migrado automaticamente por nick. A conta EGC não certifica propriedade de um nick Minecraft/Microsoft, não substitui a autenticação do jogo e não protege dados do servidor Minecraft.
+5. Rich Presence automático, sem configuração de ID. Application ID fixo: 1578440995656441966. Carregue os assets egc_logo e egc_block no portal Discord.
+6. Publique os arquivos EXE e ZIP gerados pelo compilador em seu canal de releases separado, tag v0.1.22. Não publique este ZIP de compilador como atualização.
+Testes Python e sintaxe JS executados em Linux; compilação e execução Windows, voz real, WebView2, Discord e Azure ainda não validados.

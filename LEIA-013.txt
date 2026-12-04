@@ -1,0 +1,9 @@
+EGC 0.1.13 - TESTE NO WINDOWS
+
+1. Extraia este ZIP em uma pasta nova. Nao apague a versao antiga.
+2. Feche todas as janelas do EGC, inclusive a bandeja.
+3. Execute Criar-EXE.cmd. Escolha a pasta da versao anterior que contem python\pythonw.exe.
+4. O script compila a janela nativa e gera um unico EXE na area de trabalho. Nao requer conta admin.
+5. Abra o novo EXE. Ele extrai os componentes em LocalAppData; o jogo e os dados continuam fora do EXE.
+
+ATENCAO: a compilacao e a interface ainda precisam ser testadas no Windows. O DEV usa o hub local; o publico usa o Azure. Download pode ser testado sem login; jogar exige Minecraft Java licenciado. Tradução inicial da interface principal; textos de mods/noticias e alguns dialogos dinamicos permanecem no idioma de origem. Nao publique antes dos testes.

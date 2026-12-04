@@ -1,0 +1,10 @@
+EGC Launcher 0.1.14 - pacote de compilação (Windows)
+
+1. Encerre as versões anteriores pela bandeja. Extraia o ZIP em pasta nova.
+2. Execute Criar-EXE.cmd, selecione a pasta antiga que contém python\pythonw.exe.
+3. Abra o EXE 0.1.14 criado na área de trabalho. Não é suficiente abrir o EXE 0.1.13.
+4. DEV usa portas 37645/37646 e dados próprios; público 37641/37643. DEV lê catálogo/notícias do Azure sem enviar credenciais; social permanece local. Para voltar ao catálogo DEV local, limpe catalogHub no community.json antes de compilar. Login Microsoft DEV nas novas portas exige cadastrar callbacks no Entra (não é necessário para baixar).
+5. Retomada do ZIP: clique em Baixar novamente após interrupção. Usa Range e ETag forte, valida hash integral e reinicia se servidor não suportar. Tenta reconectar automaticamente até 3 vezes. Não promete retomar downloads internos do motor do Minecraft.
+6. CurseForge: manifest.json é uma exportação que referencia mods, não um ZIP completo. O launcher reconhece esse caso mas não baixa os mods referenciados (requer integração oficial/API e autorização). Para preparar um ZIP completo autorizado, use Preparar-Modpack.cmd e indique a pasta instalada, aberta pelo CurseForge > Open Folder. O script seleciona apenas arquivos de jogo permitidos; revise as configs e direitos de redistribuição manualmente. Publique o novo ZIP em GitHub Releases e atualize URL e SHA-256 no painel. Informe a versão exata do loader, não apenas a versão Minecraft.
+7. A atualização do servidor 0.1.14 é necessária para salvar os ajustes de wallpaper; a sincronização de catálogo funciona com a 0.1.13.
+8. Testes unitários locais: python -m unittest test_014. Janela, tray e EXE ainda precisam de compilação e teste real no Windows.

@@ -1,0 +1,10 @@
+EGC Launcher 0.1.15 — atualização de teste
+
+Extraia em pasta nova e abra Criar-EXE.cmd. Escolha a pasta anterior que contém python/pythonw.exe. Feche as versões anteriores, inclusive na bandeja, antes de testar o novo EXE da área de trabalho. Preserve a versão anterior para retorno.
+
+Janela padrão 1440x810 para instalações sem tamanho salvo, reduzida conforme área útil. Tamanhos escolhidos anteriormente permanecem. DEV: amigos recolhidos ao iniciar. Público: recursos sociais permanecem indisponíveis enquanto aguardam aprovação.
+Notificações: data/hora local, contador, lida/não lida, excluir localmente, separação por perfil na sessão do WebView.
+Skin visitante: consulta pública por nickname no Ely.by via HTTPS, apenas prévia visual. Sem login alternativo ou alteração de licença.
+Downloads: cache de loaders corrigido, filtro de nomes menos abrangente, validação de conflitos e caminhos Windows. Não garante compatibilidade universal; revise arquivos e direitos. A retomada depende do suporte HTTP/ETag do host.
+
+15 testes Python por edição passaram (com dados simulados); sintaxe JS e teste simulado da skin passaram. Não foi possível abrir a interface no navegador de teste por bloqueio do ambiente, nem compilar a janela Windows. Nenhuma alteração Azure ou GitHub necessária para este pacote. Teste antes de divulgar.

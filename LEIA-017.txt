@@ -1,0 +1,15 @@
+EGC 0.1.17 — DEV
+
+Extraia em uma pasta nova, feche a edição anterior inclusive na bandeja, execute Criar-EXE.cmd. Se solicitado, selecione a pasta antiga com python/pythonw.exe.
+Na área de trabalho, serão gerados o EXE e EGC-Launcher-DEV.zip. O ZIP contém o payload compilado, não contas nem modpacks.
+
+CANAL DE ATUALIZACAO: ThalyssR/EGC-Launcher-DEV
+1. Crie o repositório público se não existir (sem segredos ou arquivos pessoais).
+2. Em Releases > Draft a new release, crie a tag v0.1.17 (ou a versão real futura).
+3. Anexe o EXE e EGC-Launcher-DEV.zip. Não renomeie o ZIP. Publique como release normal, não prerelease/draft, pois a API /releases/latest não retorna prereleases.
+4. Para testar atualização automática, instale 0.1.17 e publique uma versão superior com VERSION e número do EXE atualizados. A 0.1.16 não tinha repositório configurado; instale 0.1.17 manualmente uma vez.
+5. O GitHub fornece o digest SHA-256; o atualizador exige o digest, versão interna e canal corretos. Repositório público significa que terceiros também podem baixar; para acesso privado use distribuição manual ou serviço autenticado, nunca token embutido no EXE.
+
+Mudanças: lista de contas com colunas fixas e nick horizontal; arremesso de neve, arco orientado ao alvo e estágios de puxada. Texturas lidas dos JARs locais instalados (fallback desenhado se indisponíveis), sons locais com fallback. DEV permite perfil visitante sem login para funções EGC; iniciar Minecraft continua exigindo conta licenciada, sem bypass. Público oculta/criação de visitantes desativada, sem apagar dados anteriores. Sem alteração do Azure.
+
+24 testes Python, validação de sintaxe JS, teste Chromium isolado para conta, neve e flecha. Não compilado/testado no Windows; publicação e atualização real entre releases não verificadas. Não há garantia de compatibilidade com todos os modpacks.
