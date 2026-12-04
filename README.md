@@ -1,14 +1,15 @@
-# EGC Launcher 0.1.10
-Launcher da comunidade ElGatoCarioca, não afiliado à Mojang/Microsoft.
+# EGC Launcher — DEV
 
-Jogadores: extraia completamente o ZIP Windows em uma pasta nova; feche sessões antigas e execute EGC Launcher.exe. Requer Windows x64 e Microsoft Edge WebView2 Runtime. Configure RAM no modpack, por barra ou campo numérico (2 GB até RAM física detectada). Recomendamos deixar RAM livre para o sistema. A conta visitante permite recursos sociais, Minecraft requer conta licenciada Microsoft. O hub remoto e login precisam ser configurados antes da distribuição pública.
+Repositório destinado ao desenvolvimento e aos testes internos do EGC Launcher.
 
-O painel de administração foi separado do cliente, e as operações administrativas não estão acessíveis pela API pública. O hub local não gera nem lê chave administrativa. Os administradores recebem um pacote separado com site privado e guia de implantação.
+Esta edição experimental pode conter funcionalidades incompletas, instabilidades e alterações ainda não disponibilizadas na versão oficial.
 
-O projeto tem licença MIT para código próprio; dependências e imagens têm licenças próprias. Binários nativos da versão 0.1.6 reaproveitados, sem recompilação nem assinatura nova. O fonte C# da nova janela não veio no ZIP recebido. Testes de Windows, Microsoft, nuvem e Simple Voice Chat ainda necessários. Não execute como administrador nem desative proteções do Windows.
+Para usuários da comunidade, recomendamos a edição oficial do EGC Launcher.
 
-Bandeja 0.1.8: clique esquerdo restaura primeiro uma janela oculta (1 antes de 2); se todas estiverem visíveis, alterna o foco. O clique direito preserva Abrir e Sair por sessão. Ocultar não encerra a conta, Minecraft ou voz. Sair realmente encerra; o ícone não relança uma sessão encerrada. O novo coordenador usa Windows PowerShell 5.1 (sem alterar a política do sistema). Se não puder iniciar, a bandeja nativa anterior permanece como fallback; consulte %LOCALAPPDATA%\EGCLauncher\tray.log. Teste o comportamento no Windows antes de distribuir. Feche todas as sessões antigas antes de usar esta versão.
+## Informações legais
 
-0.1.9: RAM válida é salva sem confirmação nativa. Aviso inline compara a memória livre com o valor escolhido. Em Configurações de voz, o launcher lista dispositivos automaticamente; na 0.1.10, a solicitação de acesso depende de uma ação explícita; a captura temporária não é enviada à party. A lista atualiza ao conectar/remover dispositivos e pelo botão Atualizar dispositivos. Se a permissão for negada, em Windows Configurações > Privacidade e segurança > Microfone, habilite acesso e acesso para aplicativos da área de trabalho. Verifique também Sistema > Som. Se o WebView2 não suportar escolha de saída, use a saída padrão do Windows. O binário nativo foi reaproveitado: permissões, nomes e roteamento real ainda precisam ser validados no Windows.
+- Licença MIT
+- [Política de Privacidade](https://thalyssr.github.io/EGC-Site/legal/privacidade.html)
+- [Política de assinatura digital](CODE_SIGNING.md)
 
-0.1.10: janela de consentimento EGC antes de solicitar acesso ao microfone. Abrir configurações apenas enumera dispositivos; clique em Detectar dispositivos ou ligue o microfone na party para solicitar acesso. O WebView2 original ainda pode mostrar a autorização nativa; o fonte C# da janela de 0.1.6+ não está disponível. Não há bypass das permissões do Windows. O hub rejeita chaves de exemplo e exige segredos independentes gerados com openssl rand -hex 32. Consulte REVISAO-PUBLICACAO.md antes de publicar.
+Contato: talynofc@gmail.com
