@@ -1,0 +1,86 @@
+
+name: EGC Launcher CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    env:
+      PYTHONUTF8: "1"
+
+    steps:
+      - name: Baixar codigo-fonte
+        uses: actions/checkout@v6
+
+      - name: Configurar Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          architecture: x64
+
+      - name: Instalar dependencias
+        run: python -m pip install -r requirements.txt
+
+      - name: Verificar sintaxe
+        run: python -m compileall -q .
+
+      - name: Executar testes
+        run: python -m unittest discover -s . -p "test_*.py" -v
+
+      - name: Preparar runtime Python
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Path python -Force
+          Copy-Item "$env:pythonLocation\*" python -Recurse -Force
+          .\python\python.exe -c "import minecraft_launcher_lib"
+          if ($LASTEXITCODE -ne 0) { throw "Runtime invalido" }
+
+      - name: Preparar WebView2
+        shell: powershell
+        run: |
+          nuget install Microsoft.Web.WebView2 -Version 1.0.2903.40 -OutputDirectory "$env:RUNNER_TEMP\sdk" -ExcludeVersion -NonInteractive
+          if ($LASTEXITCODE -ne 0) { throw "Falha no NuGet" }
+
+          $sdk = "$env:RUNNER_TEMP\sdk\Microsoft.Web.WebView2"
+
+          Copy-Item "$sdk\lib\net462\Microsoft.Web.WebView2.Core.dll" native -Force
+          Copy-Item "$sdk\lib\net462\Microsoft.Web.WebView2.WinForms.dll" native -Force
+          Copy-Item "$sdk\runtimes\win-x64\native\WebView2Loader.dll" native -Force
+
+      - name: Compilar EGC Launcher
+        shell: powershell
+        run: |
+          $desktop = [Environment]::GetFolderPath('Desktop')
+          New-Item -ItemType Directory -Path $desktop -Force
+          .\Criar-EXE.ps1 -RuntimeFolder "$env:GITHUB_WORKSPACE"
+
+      - name: Preparar arquivos finais
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Path dist -Force
+          $desktop = [Environment]::GetFolderPath('Desktop')
+          Copy-Item "$desktop\EGC*.exe" dist
+          Copy-Item "$desktop\EGC*.zip" dist
+
+          Get-ChildItem dist -File | ForEach-Object {
+            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            "$hash  $($_.Name)" | Set-Content "$($_.FullName).sha256"
+          }
+
+      - name: Disponibilizar arquivos
+        uses: actions/upload-artifact@v4
+        with:
+          name: EGC-Launcher-Build
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
