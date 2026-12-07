@@ -3,6 +3,8 @@ using System.IO;
 using System.Drawing;
 using System.Windows.Forms;
 using System.Diagnostics;
+using System.Threading.Tasks;
+using System.Text;
 using System.Collections.Generic;
 using System.Web.Script.Serialization;
 using Microsoft.Web.WebView2.WinForms;
@@ -14,6 +16,42 @@ internal sealed class EGCWindow : Form {
     readonly Timer timer = new Timer(); readonly NotifyIcon tray = new NotifyIcon(); readonly ContextMenuStrip menu = new ContextMenuStrip(); readonly JavaScriptSerializer json = new JavaScriptSerializer();
     bool shutdown, initiallyHidden, loaded, resizing; string currentPreset="large";
     Uri origin;
+    static bool WebViewAvailable() {
+        try { return !String.IsNullOrWhiteSpace(CoreWebView2Environment.GetAvailableBrowserVersionString()); }
+        catch (WebView2RuntimeNotFoundException) { return false; }
+    }
+    static void PrepareWebView() {
+        using(var gate=new System.Threading.Mutex(false,"Local\\EGC-WebView2-Setup")) {
+            bool owned=false;
+            try {
+                try { owned=gate.WaitOne(TimeSpan.FromMinutes(6)); }
+                catch(System.Threading.AbandonedMutexException) { owned=true; }
+                if(!owned)throw new IOException("Outra instalação do WebView2 está em andamento.");
+                if(WebViewAvailable())return;
+                string script=@"$ErrorActionPreference='Stop'
+[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
+$dir=Join-Path ([IO.Path]::GetTempPath()) ('egc-webview-'+[Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $dir | Out-Null
+try {
+  $file=Join-Path $dir 'MicrosoftEdgeWebview2Setup.exe'
+  Invoke-WebRequest -UseBasicParsing -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $file -TimeoutSec 60
+  $sig=Get-AuthenticodeSignature -LiteralPath $file
+  if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch '(^|,\s*)O=Microsoft Corporation(,|$)') { throw 'Assinatura Microsoft inválida' }
+  $proc=Start-Process -FilePath $file -ArgumentList '/silent','/install' -PassThru
+  if(!$proc.WaitForExit(300000)) { throw 'Tempo limite do instalador' }
+  if($proc.ExitCode -ne 0) { throw ('Instalador WebView2: '+$proc.ExitCode) }
+} finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+";
+                string ps=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),@"System32\WindowsPowerShell\v1.0\powershell.exe");
+                var info=new ProcessStartInfo(ps,"-NoProfile -NonInteractive -EncodedCommand "+Convert.ToBase64String(Encoding.Unicode.GetBytes(script))){UseShellExecute=false,CreateNoWindow=true};
+                using(var proc=Process.Start(info)) {
+                    if(!proc.WaitForExit(360000))throw new IOException("Tempo limite ao preparar WebView2.");
+                    if(proc.ExitCode!=0)throw new IOException("Não foi possível instalar o WebView2 oficial. Confira a internet ou as políticas do Windows.");
+                }
+                if(!WebViewAvailable())throw new IOException("WebView2 ainda indisponível. Reinicie o launcher.");
+            } finally { if(owned)gate.ReleaseMutex(); }
+        }
+    }
     EGCWindow(string[] a) {
         root = Path.GetFullPath(a[0]); slot = a[1]; parent = int.Parse(a[2]); initiallyHidden = a[3]=="hidden";
         if(initiallyHidden)Opacity=0;
@@ -37,6 +75,12 @@ internal sealed class EGCWindow : Form {
                 var registry = Read(Path.Combine(root,slot+".json"));
                 origin = new Uri(Convert.ToString(registry["url"]));
                 if(origin.Scheme!="http" || origin.Host!="127.0.0.1") throw new InvalidOperationException("Origem inválida.");
+                if(!WebViewAvailable()) {
+                    if(MessageBox.Show("O EGC precisa do Microsoft WebView2 para abrir. Instalar automaticamente o componente oficial?","EGC Launcher",MessageBoxButtons.YesNo,MessageBoxIcon.Information)!=DialogResult.Yes) { shutdown=true; Close(); return; }
+                    Text="EGC Launcher · Preparando WebView2...";
+                    await Task.Run((Action)PrepareWebView);
+                    Text="EGC Launcher DEV · ElGatoCarioca ["+slot+"-"+parent+"]";
+                }
                 var env=await CoreWebView2Environment.CreateAsync(null,Path.Combine(Directory.GetParent(root).FullName,"WebView-"+slot),new CoreWebView2EnvironmentOptions("--disable-background-timer-throttling --disable-renderer-backgrounding"));
                 await view.EnsureCoreWebView2Async(env);
                 var core=view.CoreWebView2;

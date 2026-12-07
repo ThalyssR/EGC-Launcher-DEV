@@ -263,6 +263,54 @@ def prepare_pack(archive,stage,mc_version,report):
     key=next(iter(extras),None)
     return (loaders[key],deps[key]) if key else None,sorted(paths)
 
+def private_java(mc, runtime_dir, minecraft, callbacks=None):
+    """Use only the JVM distributed for this Minecraft version, never PATH."""
+    root=Path(runtime_dir).resolve()
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._+-]{0,180}',minecraft):
+        raise ValueError('Versão do Minecraft inválida.')
+    profile=root/'versions'/minecraft/(minecraft+'.json')
+    if not profile.is_file():
+        mc.install.install_minecraft_version(minecraft,str(root),callback=callbacks)
+    # Loader profiles inherit the Java requirement of their base version.
+    seen=set()
+    while True:
+        if profile in seen or len(seen)>=16: raise ValueError('Herança de versões inválida.')
+        seen.add(profile)
+        data=read(profile,{})
+        if not isinstance(data,dict) or not data: raise ValueError('Perfil Minecraft ausente ou inválido. Use Reparar instância.')
+        requirement=data.get('javaVersion')
+        if requirement: break
+        parent=data.get('inheritsFrom')
+        if not parent:
+            requirement={'component':'jre-legacy','majorVersion':8};break
+        if not isinstance(parent,str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._+-]{0,180}',parent):
+            raise ValueError('Perfil Minecraft inválido.')
+        profile=root/'versions'/parent/(parent+'.json')
+    if not isinstance(requirement,dict):raise ValueError('Requisito Java inválido no perfil Minecraft.')
+    component=requirement.get('component','')
+    major=requirement.get('majorVersion')
+    if not isinstance(component,str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,100}',component) or type(major) is not int or not 8<=major<=100:
+        raise ValueError('Requisito Java inválido no perfil Minecraft.')
+    def executable():
+        candidate=mc.runtime.get_executable_path(component,str(root))
+        if not candidate:return None
+        path=Path(candidate).resolve()
+        if path.name.lower()=='javaw.exe':path=path.with_name('java.exe').resolve()
+        if not path.is_relative_to(root/'runtime') or not path.is_file():return None
+        try:
+            result=subprocess.run([str(path),'-version'],capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=15,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+            version=re.search(r'version\s+"(?:1\.)?(\d+)',result.stderr+'\n'+result.stdout)
+            if result.returncode==0 and version and int(version.group(1))==major:return str(path)
+        except (OSError,subprocess.TimeoutExpired):pass
+        return None
+    java=executable()
+    if java:return java
+    if callbacks and callbacks.get('setStatus'):callbacks['setStatus'](f'Preparando Java {major} exclusivo do EGC')
+    mc.runtime.install_jvm_runtime(component,str(root),callback=callbacks)
+    java=executable()
+    if not java:raise ValueError(f'Java {major} do EGC não está utilizável. Use Reparar instância; não é necessário instalar Java no Windows.')
+    return java
+
 def ensure_runtime(mc, runtime_dir, minecraft, loader, callbacks, repair=False):
     # One shared runtime per launcher slot, independent from each modpack's game directory.
     # The library checks existing assets/libraries and repairs missing files.
@@ -271,6 +319,7 @@ def ensure_runtime(mc, runtime_dir, minecraft, loader, callbacks, repair=False):
     runtime=str(runtime_dir)
     if not loader:
         mc.install.install_minecraft_version(minecraft,runtime,callback=callbacks)
+        private_java(mc,runtime_dir,minecraft,callbacks)
         return minecraft
     key=json.dumps([minecraft,*loader],separators=(',',':'))
     cache=runtime_dir/'egc-loader-cache.json'
@@ -282,12 +331,18 @@ def ensure_runtime(mc, runtime_dir, minecraft, loader, callbacks, repair=False):
         # Use the existing loader profile, rather than executing the loader installer again.
         try:
             mc.install.install_minecraft_version(version,runtime,callback=callbacks)
+            private_java(mc,runtime_dir,minecraft,callbacks)
             return version
         except InterruptedError: raise
         except Exception:
             pass  # repair via the official loader installer
     from minecraft_launcher_lib.mod_loader import get_mod_loader
-    version=get_mod_loader(loader[0]).install(minecraft,runtime,loader_version=loader[1],callback=callbacks)
+    mc.install.install_minecraft_version(minecraft,runtime,callback=callbacks)
+    java=private_java(mc,runtime_dir,minecraft,callbacks)
+    try:
+        version=get_mod_loader(loader[0]).install(minecraft,runtime,loader_version=loader[1],callback=callbacks,java=java)
+    except FileNotFoundError as exc:
+        raise ValueError('O instalador do carregador não encontrou um componente. Use Reparar instância; o Java privado já foi verificado.') from exc
     known[key]=version
     save(cache,known)
     return version
@@ -321,6 +376,7 @@ def install(item,report,slot=1,repair=False):
         report("Verificando arquivos compartilhados do Minecraft",None)
         try:
             mc.install.install_minecraft_version(old["version"],str(runtime_dir),callback={"setStatus":lambda msg:report(str(msg),None)})
+            private_java(mc,runtime_dir,item["minecraft"],{"setStatus":lambda msg:report(str(msg),None)})
             return game,old["version"],False
         except InterruptedError: raise
         except Exception:
@@ -427,7 +483,9 @@ def launch(item,game,version,profile,token,ram,slot=1):
         except ValueError: modern=True
         if modern: options["quickPlayMultiplayer"]=item["server"]
         else: options["server"],port=address(item["server"]); options["port"]=str(port)
-    command=mc.command.get_minecraft_command(version,str(DATA/("runtime" if slot==1 else "runtime-2")),options)
+    runtime=DATA/("runtime" if slot==1 else "runtime-2")
+    options["executablePath"]=private_java(mc,runtime,item["minecraft"])
+    command=mc.command.get_minecraft_command(version,str(runtime),options)
     out=game/"logs"
     out.mkdir(exist_ok=True)
     with (out/"egc-launch.log").open("wb") as log:
@@ -445,7 +503,9 @@ def launch_local(game,version,profile,ram,slot=1):
     local_id=uuid.UUID(bytes=hashlib.md5(('OfflinePlayer:'+name).encode('utf-8')).digest(),version=3).hex
     options={'username':name,'uuid':local_id,'token':'','gameDirectory':str(game),
              'jvmArguments':[f'-Xmx{ram}G','-Xms512M'],'launcherName':'EGC Launcher DEV','launcherVersion':VERSION}
-    command=engine().command.get_minecraft_command(version,str(DATA/('runtime' if slot==1 else 'runtime-2')),options)
+    mc=engine();runtime=DATA/('runtime' if slot==1 else 'runtime-2')
+    options['executablePath']=private_java(mc,runtime,version)
+    command=mc.command.get_minecraft_command(version,str(runtime),options)
     out=game/'logs';out.mkdir(exist_ok=True)
     with (out/'egc-launch.log').open('wb') as log:
         return start_java(command,game,log)

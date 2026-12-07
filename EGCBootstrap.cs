@@ -20,7 +20,7 @@ internal static class Bootstrap {
           bool owned=false; try {
             try {owned=gate.WaitOne(TimeSpan.FromMinutes(3));}catch(AbandonedMutexException){owned=true;}
             if(!owned)throw new IOException("Outra instalação está em andamento.");
-            if(!File.Exists(marker)||!File.Exists(Path.Combine(final,"python","pythonw.exe"))||!File.Exists(Path.Combine(final,"launcher.pyw"))||!File.Exists(Path.Combine(final,"native","EGC Launcher.exe"))){
+            if(!File.Exists(marker)||!File.Exists(Path.Combine(final,"python","pythonw.exe"))||!File.Exists(Path.Combine(final,"python","python312.dll"))||!File.Exists(Path.Combine(final,"python","Lib","site-packages","minecraft_launcher_lib","__init__.py"))||!File.Exists(Path.Combine(final,"native","Microsoft.Web.WebView2.Core.dll"))||!File.Exists(Path.Combine(final,"native","Microsoft.Web.WebView2.WinForms.dll"))||!File.Exists(Path.Combine(final,"native","WebView2Loader.dll"))||!File.Exists(Path.Combine(final,"launcher.pyw"))||!File.Exists(Path.Combine(final,"native","EGC Launcher.exe"))){
               string temp=Path.Combine(root,"stage-"+Guid.NewGuid().ToString("N")); Directory.CreateDirectory(temp);
               try {
                 string prefix=Path.GetFullPath(temp)+Path.DirectorySeparatorChar;

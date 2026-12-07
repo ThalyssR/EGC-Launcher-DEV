@@ -613,6 +613,8 @@ def confirm_second():
 
 def main():
     global PORT,ORIGIN,REDIRECT
+    import httpdiag
+    httpdiag.start()
     sessions=multi.Sessions(DATA)
     if not sessions.acquire(confirm_second): return
     try:
