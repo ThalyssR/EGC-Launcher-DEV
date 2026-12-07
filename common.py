@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent
 DATA = Path(os.environ.get("EGC_DATA") or Path(os.getenv("LOCALAPPDATA") or Path.home()) / "EGCLauncher-DEV")
-VERSION = "0.1.22"
+VERSION = "0.1.23"
 
 def read(path, default):
     return json.loads(path.read_text(encoding="utf-8-sig")) if path.exists() else default
