@@ -11,6 +11,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: egc-dev-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: windows-latest
@@ -57,7 +61,7 @@ jobs:
           Copy-Item "$sdk\lib\net462\Microsoft.Web.WebView2.WinForms.dll" native -Force
           Copy-Item "$sdk\runtimes\win-x64\native\WebView2Loader.dll" native -Force
 
-      - name: Compilar EGC Launcher
+      - name: Compilar EGC Launcher DEV
         shell: powershell
         run: |
           $desktop = [Environment]::GetFolderPath('Desktop')
@@ -69,14 +73,20 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path dist -Force
           $desktop = [Environment]::GetFolderPath('Desktop')
-          Copy-Item "$desktop\EGC*.exe" dist
+
+          $exe = Get-ChildItem "$desktop\EGC*.exe" | Select-Object -First 1
+          if (!$exe) { throw "Executavel nao encontrado" }
+
+          Copy-Item $exe.FullName "dist/EGC-Launcher-DEV.exe"
           Copy-Item "$desktop\EGC*.zip" dist
+
+          python gerar_release.py dist
+          if ($LASTEXITCODE -ne 0) { throw "Manifesto invalido" }
 
           Get-ChildItem dist -File | ForEach-Object {
             $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
             "$hash  $($_.Name)" | Set-Content "$($_.FullName).sha256"
           }
-
 
       - name: Disponibilizar arquivos
         uses: actions/upload-artifact@v4
@@ -86,3 +96,40 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  publish:
+    needs: build
+    if: github.repository == 'ThalyssR/EGC-Launcher-DEV' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write
+
+    steps:
+      - name: Baixar compilacao
+        uses: actions/download-artifact@v4
+        with:
+          name: EGC-Launcher-DEV-Build
+          path: dist
+
+      - name: Publicar nova versao DEV
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          version=$(jq -er '.version' dist/egc-release.json)
+          tag="v$version"
+
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $tag ja existe. Nenhum arquivo sera sobrescrito."
+            exit 0
+          fi
+
+          gh release create "$tag" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "EGC Launcher DEV $version" \
+            --notes "Versao DEV $version do EGC Launcher. Compilacao automatica apos verificacao e testes." \
+            --generate-notes \
+            --latest
