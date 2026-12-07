@@ -13,6 +13,8 @@ const icons={
  mic:'<rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 9v3m-4 0h8"/>',
  discord:'<path fill="currentColor" stroke="none" d="M19.7 5.2a18 18 0 0 0-4.5-1.4l-.6 1.1a16 16 0 0 0-5.2 0l-.6-1.1a18 18 0 0 0-4.5 1.4A20 20 0 0 0 1 17.8a18 18 0 0 0 5.6 2.8l1.2-1.8-1.7-.8.4-.3a14 14 0 0 0 11 0l.4.3-1.7.8 1.2 1.8a18 18 0 0 0 5.6-2.8 20 20 0 0 0-3.3-12.6ZM8.1 15.3c-1.1 0-1.9-1-1.9-2.3s.8-2.3 1.9-2.3 1.9 1 1.9 2.3-.8 2.3-1.9 2.3Zm7.8 0c-1.1 0-1.9-1-1.9-2.3s.8-2.3 1.9-2.3 1.9 1 1.9 2.3-.8 2.3-1.9 2.3Z"/>'};
 Object.assign(icons,{
+ refreshEGC:'<path d="M20 9a8 8 0 0 0-14-3L3 9m0-5v5h5m-4 6a8 8 0 0 0 14 3l3-3m0 5v-5h-5"/>',
+ exitEGC:'<path d="M11 4H5v16h6m3-12 4 4-4 4m-4-4h10"/>',
  copy:'<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h3"/>',
  addUser:'<circle cx="9" cy="7" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3m4-13v8m-4-4h8"/>',
  micOff:'<path d="M9 9v3a3 3 0 0 0 5 2M9 5a3 3 0 0 1 6 0v5M5 10v2a7 7 0 0 0 12 5m2-7v2M12 19v3m-4 0h8M3 3l18 18"/>',
@@ -140,7 +142,7 @@ const egcAvatar=(()=>{
    const x=hand[0],y=hand[1],k=scale, direction=Math.atan2(shot.target.y-handScreen.y,shot.target.x-handScreen.x);
    c.save();c.translate(x,y);c.rotate(direction);c.imageSmoothingEnabled=false;
    const stage=age<310?Math.min(2,Math.floor(age/100)):0;
-   const sprite=shot.textured?item(age<310?'bow_pulling_'+stage:'bow'):null;
+   const sprite=null; // use the EGC bow, aligned consistently to the grip and target
    if(sprite&&readyItem(sprite)){
     // Sprite arrow points toward upper right. Rotate that axis to the target and anchor the grip.
     c.rotate(Math.PI/4);c.drawImage(sprite,-k*3.7,-k*6.8,k*10,k*10);
@@ -187,7 +189,7 @@ const egcAvatar=(()=>{
  async function shoot(button){
   if(!visible()||reduced.matches||!button.getClientRects().length)return Promise.resolve();
   const r=button.getBoundingClientRect(),fx=.18+Math.random()*.7,fy=.22+Math.random()*.56,target={x:r.left+r.width*fx,y:r.top+r.height*fy};look(target.x,target.y);
-  preload();await Promise.race([Promise.all(['bow','bow_pulling_0','bow_pulling_1','bow_pulling_2'].map(name=>item(name).decode().catch(()=>{}))),new Promise(r=>setTimeout(r,300))]);if(!visible()||!button.isConnected)return;const shot={start:performance.now(),origin:null,target,textured:['bow','bow_pulling_0','bow_pulling_1','bow_pulling_2'].every(name=>readyItem(item(name)))};state.shot=shot;wake();window.egcPrimeArrowAudio?.();
+  if(!visible()||!button.isConnected)return;const shot={start:performance.now(),origin:null,target,textured:['bow','bow_pulling_0','bow_pulling_1','bow_pulling_2'].every(name=>readyItem(item(name)))};state.shot=shot;wake();window.egcPrimeArrowAudio?.();
   return new Promise(resolve=>{
    // Action is never dependent on a successful render or audio playback.
    const end=setTimeout(resolve,710);

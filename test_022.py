@@ -10,7 +10,7 @@ class Test022(unittest.TestCase):
             with tempfile.TemporaryDirectory() as tmp, patch.object(desktop,'DATA',Path(tmp)), patch.object(presence,'Presence') as rpc:
                 save(Path(tmp)/'settings.json',old)
                 a=desktop.Desktop()
-                self.assertEqual(VERSION,'0.1.22')
+                self.assertRegex(VERSION,r'^\d+\.\d+\.\d+$')
                 self.assertNotIn('discordPresence',a.settings)
                 self.assertNotIn('discordApplicationId',a.settings)
                 rpc.return_value.set.assert_called_with(presence.APPLICATION_ID,presence.activity())

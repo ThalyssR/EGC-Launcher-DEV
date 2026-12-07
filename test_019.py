@@ -2,8 +2,11 @@ import tempfile, unittest, uuid, hashlib
 from pathlib import Path
 from unittest.mock import Mock,patch
 import game
+from common import read
+IS_DEV=read(Path(__file__).parent / "community.json", {}).get("releaseChannel")=="dev"
 
 class TestLocal(unittest.TestCase):
+    @unittest.skipUnless(IS_DEV,"DEV only")
     def test_local_command(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp);mc=Mock();mc.command.get_minecraft_command.return_value=['java','-version']
@@ -19,6 +22,7 @@ class TestLocal(unittest.TestCase):
     def test_restricted_channel(self):
         with patch.object(game,'read',return_value={'releaseChannel':'public'}):
             with self.assertRaises(PermissionError):game.launch_local(Path('.'),'1.21.1',{'mode':'guest','name':'Tester'},4)
+    @unittest.skipUnless(IS_DEV,"DEV only")
     def test_invalid_nick(self):
         with self.assertRaises(ValueError):game.launch_local(Path('.'),'1.21.1',{'mode':'guest','name':'bad nick'},4)
 

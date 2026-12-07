@@ -11,6 +11,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: egc-build-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: windows-latest
@@ -21,6 +25,8 @@ jobs:
     steps:
       - name: Baixar codigo-fonte
         uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
       - name: Configurar Python
         uses: actions/setup-python@v6
@@ -36,6 +42,9 @@ jobs:
 
       - name: Executar testes
         run: python -m unittest discover -s . -p "test_*.py" -v
+
+      - name: Testar notificacoes de amigos
+        run: node tests/friend-online.test.cjs
 
       - name: Preparar runtime Python
         shell: powershell
@@ -69,12 +78,23 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path dist -Force
           $desktop = [Environment]::GetFolderPath('Desktop')
-          Copy-Item "$desktop\EGC*.exe" dist
-          Copy-Item "$desktop\EGC*.zip" dist
+          $version = (python -c "from common import VERSION; print(VERSION)").Trim()
+          if ($LASTEXITCODE -ne 0 -or $version -notmatch '^\d+\.\d+\.\d+$') { throw "VERSION invalida" }
+          $exe = Join-Path $desktop "EGC Launcher $version DEV.exe"
+          $zip = Join-Path $desktop "EGC-Launcher-DEV.zip"
+          if (!(Test-Path -LiteralPath $exe -PathType Leaf) -or !(Test-Path -LiteralPath $zip -PathType Leaf)) { throw "Arquivos finais nao encontrados" }
+          Copy-Item -LiteralPath $exe "dist/EGC-Launcher-DEV.exe"
+          Copy-Item -LiteralPath $zip "dist/EGC-Launcher-DEV.zip"
+          $info = (Get-Item "dist/EGC-Launcher-DEV.exe").VersionInfo
+          if ($info.CompanyName -ne 'ElGatoCarioca' -or $info.ProductName -ne 'EGC Launcher DEV' -or $info.FileVersion -ne "$version.0") { throw "Metadados do EXE invalidos" }
+          Write-Host "Produto: $($info.ProductName); Versao: $($info.FileVersion)"
+          Get-AuthenticodeSignature "dist/EGC-Launcher-DEV.exe" | Format-List Status,StatusMessage
 
+          python gerar_release.py dist
+          if ($LASTEXITCODE -ne 0) { throw "Manifesto invalido" }
           Get-ChildItem dist -File | ForEach-Object {
             $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
-            "$hash  $($_.Name)" | Set-Content "$($_.FullName).sha256"
+            "$hash  $($_.Name)" | Set-Content "$($_.FullName).sha256" -Encoding ascii
           }
 
 
@@ -86,3 +106,49 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+
+  publish:
+    needs: build
+    if: github.repository == 'ThalyssR/EGC-Launcher-DEV' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: EGC-Launcher-DEV-Build
+          path: dist
+      - name: Conferir integridade dos arquivos finais
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum -c EGC-Launcher-DEV.exe.sha256 EGC-Launcher-DEV.zip.sha256 egc-release.json.sha256
+          jq -e --arg repo "$GITHUB_REPOSITORY" '.repository == $repo and .channel == "dev"' egc-release.json >/dev/null
+
+      - name: Atestar procedencia dos arquivos
+        if: github.event.repository.private == false
+        uses: actions/attest@v4
+        with:
+          subject-path: |
+            dist/EGC-Launcher-DEV.exe
+            dist/EGC-Launcher-DEV.zip
+            dist/egc-release.json
+
+      - name: Publicar nova versao sem sobrescrever releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(jq -er '.version' dist/egc-release.json)
+          tag="v$version"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $tag ja existe; nao sera sobrescrita."
+            exit 0
+          fi
+          gh release create "$tag" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "EGC Launcher $version DEV" --notes "Versao $version do EGC Launcher DEV. Confira os SHA-256 dos arquivos. Para repositorios publicos, a procedencia do build pode ser verificada com GitHub CLI. Atestacao nao equivale a assinatura Authenticode." --generate-notes --draft
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest

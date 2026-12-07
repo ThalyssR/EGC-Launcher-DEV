@@ -26,6 +26,8 @@ def engine():
     if private.is_dir() and str(private) not in sys.path: site.addsitedir(str(private))
     try:
         import minecraft_launcher_lib as mc
+        import httpdiag
+        httpdiag.start()
         return mc
     except ImportError:
         raise ValueError("Prepare o motor do Minecraft pelo botão Jogar agora.")
@@ -407,6 +409,12 @@ def verify_entitlement(token,uuid):
     if str(profile.get("id","")).replace("-","").lower()!=str(uuid).replace("-","").lower():
         raise PermissionError("Identidade Minecraft não corresponde à sessão.")
 
+def start_java(command,game,log):
+    try:
+        return subprocess.Popen(command,cwd=game,stdout=log,stderr=log,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+    except FileNotFoundError as exc:
+        raise ValueError('Não foi possível encontrar o Java ou a pasta da instância. Use Reparar instância e confira o runtime do Minecraft.') from exc
+
 def launch(item,game,version,profile,token,ram,slot=1):
     mc=engine()
     if profile.get("mode") != "microsoft" or not re.fullmatch(r"[0-9a-fA-F]{32}",str(profile.get("uuid","" )).replace("-","")) or not token or token=="0":
@@ -423,7 +431,7 @@ def launch(item,game,version,profile,token,ram,slot=1):
     out=game/"logs"
     out.mkdir(exist_ok=True)
     with (out/"egc-launch.log").open("wb") as log:
-        return subprocess.Popen(command,cwd=game,stdout=log,stderr=log,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+        return start_java(command,game,log)
 
 def launch_local(game,version,profile,ram,slot=1):
     """DEV local test profile. No Microsoft session or multiplayer quick-join."""
@@ -440,7 +448,7 @@ def launch_local(game,version,profile,ram,slot=1):
     command=engine().command.get_minecraft_command(version,str(DATA/('runtime' if slot==1 else 'runtime-2')),options)
     out=game/'logs';out.mkdir(exist_ok=True)
     with (out/'egc-launch.log').open('wb') as log:
-        return subprocess.Popen(command,cwd=game,stdout=log,stderr=log,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        return start_java(command,game,log)
 
 def varint(value):
     buf=bytearray()

@@ -12,6 +12,7 @@ import socket
 import subprocess
 import sys
 import threading
+from concurrent.futures import ThreadPoolExecutor
 import time
 import webbrowser
 from http.server import ThreadingHTTPServer
@@ -159,7 +160,7 @@ class Desktop:
             with urlopen(req,timeout=12) as response:return json.load(response)
         except HTTPError as e:
             try:msg=json.load(e)["error"]
-            except Exception:msg="Falha na comunidade."
+            except Exception:msg=f"Hub EGC respondeu HTTP {e.code}."
             raise ValueError(msg) from None
     def profile_id(self,p):
         return p['mode']+':'+(p.get('uuid') or p['name'].lower())
@@ -216,7 +217,6 @@ class Desktop:
         except Exception: pass
     def social_key(self,profile=None):
         p=profile or self.settings.get('profile')
-        if self.cfg.get('releaseChannel')=='public':return 'public:'+str(self.slot)
         return self.profile_id(p) if p else 'no-profile'
     def social_file(self,key):
         return DATA/'social-v21'/(hashlib.sha256((self.remote+'|'+key).encode()).hexdigest()+'.bin')
@@ -275,13 +275,23 @@ class Desktop:
             self.worker_active=True
             self.job={"phase":"install" if download_only else "starting","text":"Reparando instância" if repair else "Verificando instância" if download_only else "Preparando Minecraft","percent":None,"pack":id,"download":False,"repair":repair,"operation":"repair" if repair else "download" if download_only else "play"}
         def worker():
+            launch_started=time.monotonic()
+            def timing(phase):
+                try:
+                    path=DATA/"launch-timing.log"
+                    if path.exists() and path.stat().st_size>128000:path.unlink()
+                    with path.open("a",encoding="utf-8") as f:f.write(f"slot={self.slot} {phase} {time.monotonic()-launch_started:.3f}s\n")
+                except OSError:pass
             license_lock=None
+            auth_pool=None
+            auth_future=None
             try:
                 self.report("Verificando componentes do Minecraft",None)
                 try: game.engine()
                 except ValueError:
                     self.report("Preparando os componentes do Minecraft",None)
                     game.prepare_engine(self.report)
+                timing("engine-ready")
                 token=""
                 if not download_only:
                     license_lock=multi.FileLock(DATA/'sessions'/('game-'+hashlib.sha256(self.profile_id(profile).encode()).hexdigest()+'.lock'))
@@ -290,24 +300,39 @@ class Desktop:
                         self.report("Preparando perfil local de teste",None)
                     else:
                         self.report("Validando conta Minecraft",None)
-                        ms=game.engine().microsoft_account
-                        account_path=self.account_file(profile)
-                        if not account_path.exists(): raise ValueError("Sessão Microsoft indisponível. Reconecte a conta em Gerenciar conta.")
-                        sealed=account_path.read_bytes()
-                        account=ms.complete_refresh(self.cfg["microsoftClientId"],None,REDIRECT,protect(sealed,True).decode())
-                        if account.get("id")!=profile.get("uuid"): raise ValueError("A conta Microsoft retornada não corresponde ao perfil salvo.")
-                        account_path.write_bytes(protect(account["refresh_token"].encode()))
-                        token=account["access_token"]
-                        game.verify_entitlement(token,profile["uuid"])
-                self.report("Verificando arquivos da instância",None)
+                        def validate_account():
+                            ms=game.engine().microsoft_account
+                            account_path=self.account_file(profile)
+                            if not account_path.exists(): raise ValueError("Sessão Microsoft indisponível. Reconecte a conta em Gerenciar conta.")
+                            sealed=account_path.read_bytes()
+                            account=ms.complete_refresh(self.cfg["microsoftClientId"],None,REDIRECT,protect(sealed,True).decode())
+                            if account.get("id")!=profile.get("uuid"): raise ValueError("A conta Microsoft retornada não corresponde ao perfil salvo.")
+                            account_path.write_bytes(protect(account["refresh_token"].encode()))
+                            token=account["access_token"]
+                            game.verify_entitlement(token,profile["uuid"])
+                            timing("account-ready")
+                            return token
+                        installed,needs_update=game.instance_status(item,self.slot)
+                        if installed and not needs_update and not repair:
+                            # Installation verification and authentication are independent; both must succeed before launch.
+                            auth_pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix="egc-auth")
+                            auth_future=auth_pool.submit(validate_account)
+                        else:
+                            token=validate_account()
+                self.report("Validando conta e verificando arquivos" if auth_future else "Verificando arquivos da instância",None)
                 install_lock=multi.FileLock(DATA/'sessions'/'install.lock')
                 try:
                     while not install_lock.acquire():
                         self.report("Aguardando outra instalação",None)
                         time.sleep(.1)
                     if self.exiting: return
+                    if auth_future and auth_future.done():token=auth_future.result()
                     folder,version,changed=game.install(item,self.report,slot=self.slot,repair=repair)
                 finally: install_lock.close()
+                timing("instance-ready")
+                if auth_future:
+                    self.report("Concluindo validação da conta Minecraft",None)
+                    token=auth_future.result()
                 self.report("Arquivos da instância verificados",100)
                 if download_only:
                     self.job={"phase":"idle","text":"Instância instalada.","percent":100,"pack":id,"installed":True,"download":changed,"repair":repair,"operation":"repair" if repair else "download"}
@@ -328,6 +353,7 @@ class Desktop:
                     except OSError:
                         self.process.terminate()
                         raise ValueError('Não foi possível vincular o processo do Minecraft ao launcher.')
+                timing("java-created")
                 self.job={**self.job,"phase":"starting","text":"Abrindo Minecraft…","percent":None}
                 # Native host observes the real Java window before minimizing.
                 if self.sessions:
@@ -345,6 +371,7 @@ class Desktop:
                 if self.process.poll() is None:
                     self.job={**self.job,"phase":"playing","text":"Minecraft em execução","percent":100}
                     self.presence_pack=item.get("name",id);self.presence_started=time.time();self.update_presence()
+                timing("window-wait-finished")
                 if party_launch and self.process.poll() is None:
                     try: self.talk("play",{"id":id},self.identity())
                     except (ValueError,OSError,PermissionError): pass
@@ -368,8 +395,11 @@ class Desktop:
             except InterruptedError:
                 self.job={"phase":"idle","text":"Operação cancelada. O download poderá ser retomado.","percent":0,"pack":id}
             except Exception as e:
+                import httpdiag
+                httpdiag.failure(e,"game")
                 self.job={"phase":"idle" if self.cancel_event.is_set() else "error","text":"Operação cancelada." if self.cancel_event.is_set() else str(e),"percent":0,"pack":id}
             finally:
+                if auth_pool:auth_pool.shutdown(wait=True,cancel_futures=True)
                 if license_lock: license_lock.close()
                 if self.sessions:
                     for name in ('game','game-ready'):
@@ -419,7 +449,7 @@ class Desktop:
             if self.job.get('stopping') and time.monotonic()-getattr(self,'stop_at',0)>15:
                 self.job={**self.job,'stopping':False,'text':'Minecraft continua aberto. Feche pelo menu do jogo ou tente Parar novamente.'};self.stop_requested=False
             self.update_presence()
-            return {"memory":memory.info(),"settings":self.settings,"version":VERSION,"job":self.job,"update":self.update and self.update["version"],"discord":self.cfg.get("discord",""),"ice":self.cfg.get("iceServers",[]),"local":not self.remote,"catalogOrigin":self.remote or "Hub local","startup":"--startup" in sys.argv,"oauthRevision":self.oauth_revision,"slot":self.slot,"socialSaved":self.social_file(self.social_key()).exists()}
+            return {"memory":memory.info(),"settings":self.settings,"version":VERSION,"job":self.job,"update":self.update and self.update["version"],"discord":self.cfg.get("discord",""),"ice":self.cfg.get("iceServers",[]),"local":not self.remote,"catalogOrigin":self.remote or "Hub local","startup":"--startup" in sys.argv,"oauthRevision":self.oauth_revision,"slot":self.slot,"socialSaved":bool(self.social_record())}
         if action=='exit':
             self.exit()
             return {}

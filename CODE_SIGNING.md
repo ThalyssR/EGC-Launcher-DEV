@@ -1,21 +1,26 @@
-# Code signing policy
+# Seguranca e procedencia — EGC Launcher DEV
 
-O EGC Launcher é um projeto independente de código aberto.
+O EGC Launcher e um launcher independente mantido pela comunidade ElGatoCarioca, sem afiliacao com Mojang ou Microsoft. A licenca MIT aplica-se ao codigo proprio, nao aos componentes de terceiros.
 
-Após a aprovação do projeto:
+## Publicacao
 
-Free code signing provided by SignPath.io, certificate by SignPath Foundation.
+Os artefatos publicados em https://github.com/ThalyssR/EGC-Launcher-DEV/releases sao compilados pelo GitHub Actions apos os testes. O manifesto e os hashes SHA-256 sao gerados a partir dos arquivos finais. Em repositorios publicos, o workflow gera atestados de procedencia para EXE, ZIP e manifesto. Em repositorios privados, a etapa fica desativada para nao exigir GitHub Enterprise Cloud.
 
-## Responsabilidades
+A assinatura Authenticode depende de um certificado legitimo de assinatura de codigo. Este pacote nao fornece um certificado nem afirma que os executaveis estejam assinados. Nao desativamos o Windows Defender, o SmartScreen ou o Smart App Control, nem criamos exclusoes automaticas.
 
-- Desenvolvimento e manutenção: [ThalyssR](https://github.com/ThalyssR).
-- Revisão de código: ThalyssR.
-- Aprovação de assinaturas: ThalyssR.
+## Verificacao
 
-As versões destinadas à assinatura serão compiladas a partir do código-fonte público e aprovadas manualmente antes da distribuição.
+No PowerShell, dentro da pasta do EXE baixado:
 
-## Privacidade
+```powershell
+Get-FileHash .\EGC-Launcher-DEV.exe -Algorithm SHA256
+Get-AuthenticodeSignature .\EGC-Launcher-DEV.exe
+```
 
-[Política de Privacidade](https://thalyssr.github.io/EGC-Site/legal/privacidade.html)
+Compare o hash com o arquivo .sha256 da mesma release. NotSigned significa sem assinatura Authenticode. Com GitHub CLI instalado e autenticado, para uma release atestada:
 
-Contato: talynofc@gmail.com
+```powershell
+gh attestation verify .\EGC-Launcher-DEV.exe -R ThalyssR/EGC-Launcher-DEV
+```
+
+A atestacao comprova origem e integridade, nao ausencia de malware nem reputacao SmartScreen. Se houver suspeita de falso positivo, analise a deteccao e envie o executavel publico final a https://www.microsoft.com/en-us/wdsi/filesubmission. Nao envie arquivos privados ao VirusTotal.

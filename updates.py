@@ -7,6 +7,9 @@ from urllib.request import Request,urlopen
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 import json
+import time
+from common import read
+from multi import FileLock
 from common import DATA, VERSION, save
 from game import download,safe_path
 
@@ -14,28 +17,50 @@ CHANNEL = 'dev'
 REPOSITORY = 'ThalyssR/EGC-Launcher-DEV'
 ASSET = 'EGC-Launcher-DEV.zip'
 
+MANIFEST = 'egc-release.json'
+CACHE_SECONDS = 60
+
+def parse_manifest(data):
+    if not isinstance(data,dict) or data.get('channel')!=CHANNEL or data.get('repository')!=REPOSITORY:
+        raise ValueError('Catálogo de outro canal de atualização.')
+    version=data.get('version','')
+    if not isinstance(version,str) or not re.fullmatch(r'\d+\.\d+\.\d+',version):
+        raise ValueError('Versão inválida no catálogo.')
+    asset=data.get('update') or {}
+    digest=asset.get('sha256','')
+    url=asset.get('url','')
+    expected=f'https://github.com/{REPOSITORY}/releases/download/v{version}/{ASSET}'
+    if url!=expected or not re.fullmatch(r'[0-9a-f]{64}',digest):
+        raise ValueError('Link ou SHA-256 da atualização inválido.')
+    if tuple(map(int,version.split('.')))<=tuple(map(int,VERSION.split('.'))): return None
+    return {'version':version,'url':url,'hash':digest}
+
 def latest(repo):
     if not repo: return None
-    if repo != REPOSITORY: raise ValueError("Repositório de outro canal de atualização.")
-    if not re.fullmatch(r"[a-zA-Z0-9_-]+/[\w.-]+",repo): raise ValueError("Use dono/repositorio para as releases.")
+    if repo!=REPOSITORY: raise ValueError('Repositório de outro canal de atualização.')
+    cache=DATA/'release-catalog-cache.json'
+    lock=FileLock(DATA/'sessions'/'release-catalog.lock'); lock.acquire(True)
     try:
-        with urlopen(Request(f"https://api.github.com/repos/{repo}/releases/latest",headers={"User-Agent":"EGC-Launcher"}),timeout=8) as response: release=json.load(response)
-    except HTTPError as exc:
-        if exc.code==404: return None
-        raise
-    version=release["tag_name"].removeprefix("v")
-    if not re.fullmatch(r"\d+\.\d+\.\d+",version) or tuple(map(int,version.split(".")))<=tuple(map(int,VERSION.split("."))): return None
-    files={a["name"]:a for a in release["assets"]}
-    name=ASSET
-    if name not in files: return None
-    asset=files[name]
-    digest=asset.get("digest") or ""
-    if not re.fullmatch(r"sha256:[0-9a-f]{64}",digest): raise ValueError("Release sem hash SHA-256 no GitHub.")
-    url=asset["browser_download_url"]
-    parsed=urlsplit(url)
-    expected=f"/{repo}/releases/download/{release['tag_name']}/{ASSET}"
-    if parsed.scheme!="https" or parsed.netloc!="github.com" or parsed.path.casefold()!=expected.casefold() or parsed.query or parsed.fragment: raise ValueError("Origem da release inválida.")
-    return {"version":version,"url":url,"hash":digest[7:]}
+        try: entry=read(cache,{})
+        except (ValueError,OSError): entry={}
+        now=time.time()
+        if isinstance(entry,dict) and entry.get('repository')==REPOSITORY and 0<=now-entry.get('checked',0)<CACHE_SECONDS:
+            if entry.get('error'): raise ValueError(entry['error'])
+            return parse_manifest(entry['manifest'])
+        url=f'https://github.com/{REPOSITORY}/releases/latest/download/{MANIFEST}'
+        try:
+            with urlopen(Request(url,headers={'User-Agent':'EGC-Launcher','Accept':'application/json'}),timeout=8) as response:
+                raw=response.read(65537)
+                if len(raw)>65536: raise ValueError('Catálogo muito grande.')
+                data=json.loads(raw)
+            result=parse_manifest(data)
+        except Exception:
+            message='Catálogo de atualização indisponível. Tente novamente em 1 minuto. Seus jogos instalados não foram alterados.'
+            save(cache,{'repository':REPOSITORY,'checked':time.time(),'error':message})
+            raise ValueError(message) from None
+        save(cache,{'repository':REPOSITORY,'checked':time.time(),'manifest':data})
+        return result
+    finally: lock.close()
 
 def apply(info,progress):
     work=DATA/"releases"
@@ -53,7 +78,7 @@ def apply(info,progress):
                 path=stage/safe_path(item.filename)
                 path.parent.mkdir(parents=True,exist_ok=True)
                 with z.open(item) as src,path.open("wb") as out: shutil.copyfileobj(src,out)
-        for name in ("desktop.py","common.py","hub.py","game.py","updates.py","overlay.py","web/index.html"):
+        for name in ("desktop.py","common.py","hub.py","game.py","httpdiag.py","updates.py","overlay.py","web/index.html"):
             if not (stage/name).is_file(): raise ValueError("Release incompleta.")
         # Se a nova versão importa o conversor, o pacote precisa incluí-lo.
         if "import importer" in (stage/"desktop.py").read_text(encoding="utf-8") and not (stage/"importer.py").is_file():

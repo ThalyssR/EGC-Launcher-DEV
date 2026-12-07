@@ -6,13 +6,19 @@ class Test017(unittest.TestCase):
  def test_channel(self):
   with self.assertRaises(ValueError):updates.latest('wrong/repo')
  def test_update_asset(self):
-  tag='v9.9.9';url=f'https://github.com/{updates.REPOSITORY}/releases/download/{tag}/{updates.ASSET}'
-  data={'tag_name':tag,'assets':[{'name':updates.ASSET,'digest':'sha256:'+'a'*64,'browser_download_url':url}]}
-  with patch.object(updates,'urlopen',return_value=io.BytesIO(json.dumps(data).encode())):
-   self.assertEqual(updates.latest(updates.REPOSITORY)['url'],url)
-  data['assets'][0]['browser_download_url']='https://example.com/not.zip'
-  with patch.object(updates,'urlopen',return_value=io.BytesIO(json.dumps(data).encode())):
-   with self.assertRaises(ValueError):updates.latest(updates.REPOSITORY)
+  version='9.9.9';url=f'https://github.com/{updates.REPOSITORY}/releases/download/v{version}/{updates.ASSET}'
+  data={'version':version,'repository':updates.REPOSITORY,'channel':updates.CHANNEL,'update':{'sha256':'a'*64,'url':url}}
+  with tempfile.TemporaryDirectory() as tmp,patch.object(updates,'DATA',Path(tmp)),patch.object(updates,'urlopen',return_value=io.BytesIO(json.dumps(data).encode())) as net:
+   for _ in range(60):self.assertEqual(updates.latest(updates.REPOSITORY)['url'],url)
+   net.assert_called_once()
+   self.assertNotIn('api.github.com',net.call_args.args[0].full_url)
+  data['update']['url']='https://example.com/not.zip'
+  with self.assertRaises(ValueError):updates.parse_manifest(data)
+ def test_catalog_failure_cached(self):
+  with tempfile.TemporaryDirectory() as tmp,patch.object(updates,'DATA',Path(tmp)),patch.object(updates,'urlopen',side_effect=OSError('offline')) as net:
+   for _ in range(10):
+    with self.assertRaises(ValueError):updates.latest(updates.REPOSITORY)
+   net.assert_called_once()
  def test_texture_allowlist(self):
   with tempfile.TemporaryDirectory() as tmp:
    root=Path(tmp);jar=root/'runtime/versions/1.21.1/client.jar';jar.parent.mkdir(parents=True)
