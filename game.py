@@ -100,8 +100,6 @@ def parallel_ranges(url,part,meta,size,etag,progress):
             except BaseException as exc:
                 failure=exc;stop.set()
                 for task in pending: task.cancel()
-        # Store only the contiguous prefix, so the ordinary Range resume is valid.
-        # Do not preserve ranges from a failed/invalid entity unless each was validated.
         save(meta,{'url':url,'etag':etag})
         with part.open('wb') as out:
             for i,piece in enumerate(pieces):
@@ -115,7 +113,6 @@ def parallel_ranges(url,part,meta,size,etag,progress):
         return True
 
 def download(url, dest, expected, algorithm, progress, limit=2*1024**3, *, allow_parallel=True):
-    # The partial file is scoped to the expected digest, never trusted without full verification.
     if not re.fullmatch(r'[a-fA-F0-9]{%d}' % (hashlib.new(algorithm).digest_size*2), expected):
         raise ValueError("Hash do download inválido.")
     dest.parent.mkdir(parents=True,exist_ok=True)
@@ -172,7 +169,6 @@ def download(url, dest, expected, algorithm, progress, limit=2*1024**3, *, allow
                     part.unlink(missing_ok=True);meta.unlink(missing_ok=True)
                     raise ValueError('A integridade do download não confere. Verifique o SHA-256.')
                 os.replace(part,dest);meta.unlink(missing_ok=True);return
-            # A limited or incompatible CDN must not prevent the usual download.
             return download(url,dest,expected,algorithm,progress,limit,allow_parallel=False)
         save(meta,{'url':url,'etag':etag})
         received=offset; progress(received,size)
@@ -264,8 +260,6 @@ def prepare_pack(archive,stage,mc_version,report):
     return (loaders[key],deps[key]) if key else None,sorted(paths)
 
 def ensure_runtime(mc, runtime_dir, minecraft, loader, callbacks, repair=False):
-    # One shared runtime per launcher slot, independent from each modpack's game directory.
-    # The library checks existing assets/libraries and repairs missing files.
     runtime_dir=Path(runtime_dir)
     runtime_dir.mkdir(parents=True, exist_ok=True)
     runtime=str(runtime_dir)
@@ -279,15 +273,26 @@ def ensure_runtime(mc, runtime_dir, minecraft, loader, callbacks, repair=False):
     if not isinstance(known,dict): known={}
     version=known.get(key)
     if not repair and isinstance(version,str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._+-]{0,180}',version) and (runtime_dir/'versions'/version/(version+'.json')).is_file():
-        # Use the existing loader profile, rather than executing the loader installer again.
         try:
             mc.install.install_minecraft_version(version,runtime,callback=callbacks)
             return version
         except InterruptedError: raise
         except Exception:
-            pass  # repair via the official loader installer
+            pass
+    mc.install.install_minecraft_version(minecraft,runtime,callback=callbacks)
+    java=mc.runtime.get_executable_path(minecraft,runtime)
+    if isinstance(java,(str,Path)):
+        p=Path(java)
+        if p.name.lower()=='javaw.exe' and p.with_name('java.exe').is_file():
+            java=str(p.with_name('java.exe'))
+    if not (isinstance(java,(str,Path)) and Path(java).is_file()) and (runtime_dir/'runtime').is_dir():
+        found=next((runtime_dir/'runtime').rglob('java.exe' if os.name=='nt' else 'java'),None)
+        if found: java=str(found)
     from minecraft_launcher_lib.mod_loader import get_mod_loader
-    version=get_mod_loader(loader[0]).install(minecraft,runtime,loader_version=loader[1],callback=callbacks)
+    kwargs={'loader_version':loader[1],'callback':callbacks}
+    if isinstance(java,(str,Path)) and Path(java).is_file():
+        kwargs['java']=str(java)
+    version=get_mod_loader(loader[0]).install(minecraft,runtime,**kwargs)
     known[key]=version
     save(cache,known)
     return version
@@ -324,7 +329,6 @@ def install(item,report,slot=1,repair=False):
             return game,old["version"],False
         except InterruptedError: raise
         except Exception:
-            # If a custom loader cannot be repaired directly, rebuild the instance normally.
             pass
     if stage.exists(): shutil.rmtree(stage)
     if backup.exists(): shutil.rmtree(backup)
@@ -388,7 +392,6 @@ def install(item,report,slot=1,repair=False):
         if backup.exists(): backup.rename(game)
         raise
     if backup.exists(): shutil.rmtree(backup)
-    # Keep the last verified pack for repair; discard obsolete managed archives only.
     if archive:
         for old_archive in base.glob('*.archive'):
             if old_archive!=archive and re.fullmatch(r'[a-f0-9]{64}\.archive',old_archive.name):
@@ -397,7 +400,6 @@ def install(item,report,slot=1,repair=False):
     return game,version,True
 
 def verify_entitlement(token,uuid):
-    # Não confiar em dados de perfil enviados pelo cliente; consultar Minecraft Services.
     def query(path):
         req=Request("https://api.minecraftservices.com/"+path,headers={"Authorization":"Bearer "+token,"User-Agent":"EGC-Launcher"})
         try:
@@ -493,4 +495,3 @@ def ping(raw):
             d=json.loads(stream.read(size))
             return {"status":"Online","online":d["players"]["online"],"max":d["players"]["max"],"version":str(d["version"]["name"])[:80]}
     except (OSError,EOFError,ValueError,KeyError): return {"status":"Offline"}
-
