@@ -263,54 +263,6 @@ def prepare_pack(archive,stage,mc_version,report):
     key=next(iter(extras),None)
     return (loaders[key],deps[key]) if key else None,sorted(paths)
 
-def private_java(mc, runtime_dir, minecraft, callbacks=None):
-    """Use only the JVM distributed for this Minecraft version, never PATH."""
-    root=Path(runtime_dir).resolve()
-    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._+-]{0,180}',minecraft):
-        raise ValueError('Versão do Minecraft inválida.')
-    profile=root/'versions'/minecraft/(minecraft+'.json')
-    if not profile.is_file():
-        mc.install.install_minecraft_version(minecraft,str(root),callback=callbacks)
-    # Loader profiles inherit the Java requirement of their base version.
-    seen=set()
-    while True:
-        if profile in seen or len(seen)>=16: raise ValueError('Herança de versões inválida.')
-        seen.add(profile)
-        data=read(profile,{})
-        if not isinstance(data,dict) or not data: raise ValueError('Perfil Minecraft ausente ou inválido. Use Reparar instância.')
-        requirement=data.get('javaVersion')
-        if requirement: break
-        parent=data.get('inheritsFrom')
-        if not parent:
-            requirement={'component':'jre-legacy','majorVersion':8};break
-        if not isinstance(parent,str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._+-]{0,180}',parent):
-            raise ValueError('Perfil Minecraft inválido.')
-        profile=root/'versions'/parent/(parent+'.json')
-    if not isinstance(requirement,dict):raise ValueError('Requisito Java inválido no perfil Minecraft.')
-    component=requirement.get('component','')
-    major=requirement.get('majorVersion')
-    if not isinstance(component,str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,100}',component) or type(major) is not int or not 8<=major<=100:
-        raise ValueError('Requisito Java inválido no perfil Minecraft.')
-    def executable():
-        candidate=mc.runtime.get_executable_path(component,str(root))
-        if not candidate:return None
-        path=Path(candidate).resolve()
-        if path.name.lower()=='javaw.exe':path=path.with_name('java.exe').resolve()
-        if not path.is_relative_to(root/'runtime') or not path.is_file():return None
-        try:
-            result=subprocess.run([str(path),'-version'],capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=15,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
-            version=re.search(r'version\s+"(?:1\.)?(\d+)',result.stderr+'\n'+result.stdout)
-            if result.returncode==0 and version and int(version.group(1))==major:return str(path)
-        except (OSError,subprocess.TimeoutExpired):pass
-        return None
-    java=executable()
-    if java:return java
-    if callbacks and callbacks.get('setStatus'):callbacks['setStatus'](f'Preparando Java {major} exclusivo do EGC')
-    mc.runtime.install_jvm_runtime(component,str(root),callback=callbacks)
-    java=executable()
-    if not java:raise ValueError(f'Java {major} do EGC não está utilizável. Use Reparar instância; não é necessário instalar Java no Windows.')
-    return java
-
 def ensure_runtime(mc, runtime_dir, minecraft, loader, callbacks, repair=False):
     # One shared runtime per launcher slot, independent from each modpack's game directory.
     # The library checks existing assets/libraries and repairs missing files.
@@ -319,7 +271,6 @@ def ensure_runtime(mc, runtime_dir, minecraft, loader, callbacks, repair=False):
     runtime=str(runtime_dir)
     if not loader:
         mc.install.install_minecraft_version(minecraft,runtime,callback=callbacks)
-        private_java(mc,runtime_dir,minecraft,callbacks)
         return minecraft
     key=json.dumps([minecraft,*loader],separators=(',',':'))
     cache=runtime_dir/'egc-loader-cache.json'
@@ -331,18 +282,12 @@ def ensure_runtime(mc, runtime_dir, minecraft, loader, callbacks, repair=False):
         # Use the existing loader profile, rather than executing the loader installer again.
         try:
             mc.install.install_minecraft_version(version,runtime,callback=callbacks)
-            private_java(mc,runtime_dir,minecraft,callbacks)
             return version
         except InterruptedError: raise
         except Exception:
             pass  # repair via the official loader installer
     from minecraft_launcher_lib.mod_loader import get_mod_loader
-    mc.install.install_minecraft_version(minecraft,runtime,callback=callbacks)
-    java=private_java(mc,runtime_dir,minecraft,callbacks)
-    try:
-        version=get_mod_loader(loader[0]).install(minecraft,runtime,loader_version=loader[1],callback=callbacks,java=java)
-    except FileNotFoundError as exc:
-        raise ValueError('O instalador do carregador não encontrou um componente. Use Reparar instância; o Java privado já foi verificado.') from exc
+    version=get_mod_loader(loader[0]).install(minecraft,runtime,loader_version=loader[1],callback=callbacks)
     known[key]=version
     save(cache,known)
     return version
@@ -376,7 +321,6 @@ def install(item,report,slot=1,repair=False):
         report("Verificando arquivos compartilhados do Minecraft",None)
         try:
             mc.install.install_minecraft_version(old["version"],str(runtime_dir),callback={"setStatus":lambda msg:report(str(msg),None)})
-            private_java(mc,runtime_dir,item["minecraft"],{"setStatus":lambda msg:report(str(msg),None)})
             return game,old["version"],False
         except InterruptedError: raise
         except Exception:
@@ -389,6 +333,8 @@ def install(item,report,slot=1,repair=False):
     for rel in old.get("managed",[]): (stage/managed(rel)).unlink(missing_ok=True)
     loader,paths=None,[]
     archive=None
+    if item.get('survival') and item['loader']!='vanilla':
+        loader=(item['loader'],item['loaderVersion'])
     if item["url"]:
         archive=base/(item['sha256'].lower()+'.archive')
         last_time=time.monotonic();last_bytes=None;rate=0.0
@@ -465,6 +411,101 @@ def verify_entitlement(token,uuid):
     if str(profile.get("id","")).replace("-","").lower()!=str(uuid).replace("-","").lower():
         raise PermissionError("Identidade Minecraft não corresponde à sessão.")
 
+def cosmetic_options(profile,slot):
+    agent=Path(__file__).resolve().parent/'native'/'egc-skins.jar'
+    if not profile.get('egcPort') or not agent.is_file(): return []
+    directory=DATA/'cosmetics'/str(slot)
+    directory.mkdir(parents=True,exist_ok=True)
+    return [f'-Degc.cosmetics={directory}',f"-Degc.port={profile['egcPort']}",f'-javaagent:{agent}']
+
+
+def horizon_work(slot,bundled):
+    base=DATA/'horizon'/str(slot)
+    return base if bundled.name=='horizon' else base/bundled.name
+
+def prepare_horizon(slot, report, bundled=None):
+    bundled=bundled or Path(__file__).resolve().parent/'native'/'horizon'
+    version=read(bundled/'research-lock.json',{})['minecraft']['version']
+    work=horizon_work(slot,bundled)
+    runtime=DATA/('runtime' if slot==1 else 'runtime-2')
+    output=work/'resources'
+    tool=bundled/'horizon-prepare.exe'
+    flags=getattr(subprocess,'CREATE_NO_WINDOW',0)
+    stamp=work/'egc-build.json'
+    log=work/'preparation.log'
+    work.mkdir(parents=True,exist_ok=True)
+    current=read(stamp,{})
+    args=[str(tool),'--root',str(work),'--output',str(output)]
+    if current.get('version')==VERSION and (output/'horizon-resources.json').exists():
+        if subprocess.run(args+['--check'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=flags).returncode==0:return
+    report('Preparando recursos do Horizon '+version,None)
+    for folder in ('mods','exporters'):
+        if (bundled/folder).is_dir():shutil.copytree(bundled/folder,work/folder,dirs_exist_ok=True)
+    shutil.copy2(bundled/'research-lock.json',work/'research-lock.json')
+    pins=read(work/'research-lock.json',{})['minecraft']
+    def progress(n,total): report('Preparando arquivos originais do Horizon',100*n/total if total else None)
+    manifest=runtime/'versions'/version/(version+'.json')
+    if hashlib.sha1(manifest.read_bytes()).hexdigest() not in [pins['manifest_sha1'],*pins.get('accepted_manifest_sha1',[])]:
+        manifest=work/(version+'.json')
+        download('https://piston-meta.mojang.com/v1/packages/'+pins['manifest_sha1']+'/'+version+'.json',manifest,pins['manifest_sha1'],'sha1',progress)
+    meta=read(manifest,{})
+    server=work/'server.jar'
+    download(meta['downloads']['server']['url'],server,pins['server_sha1'],'sha1',progress)
+    assets=runtime/'assets'
+    index=meta['assetIndex']
+    local_index=assets/'indexes'/(index['id']+'.json')
+    if not local_index.exists() or hashlib.sha1(local_index.read_bytes()).hexdigest() not in [index['sha1'],*pins.get('accepted_asset_index_sha1',[])]:
+        assets=work/'assets'
+        local_index=assets/'indexes'/(index['id']+'.json')
+        download(index['url'],local_index,index['sha1'],'sha1',progress)
+        for name,entry in read(local_index,{})['objects'].items():
+            if '/sounds/' not in name and '/lang/' not in name and '/font/' not in name: continue
+            key=entry['hash']
+            source=runtime/'assets'/'objects'/key[:2]/key
+            target=assets/'objects'/key[:2]/key
+            if source.is_file() and not target.exists():
+                target.parent.mkdir(parents=True,exist_ok=True)
+                try:os.link(source,target)
+                except OSError:shutil.copy2(source,target)
+            if not target.exists():download('https://resources.download.minecraft.net/'+key[:2]+'/'+key,target,key,'sha1',progress)
+    java=Path(engine().command.get_minecraft_command(version,str(runtime),{})[0])
+    args+=['--prepare','--complete','--minecraft-dir',str(runtime),'--assets-dir',str(assets),'--version-json',str(manifest),
+           '--server-jar',str(server),'--java-home',str(java.parent.parent),'--progress','json']
+    with log.open('w',encoding='utf8') as stream:
+        proc=subprocess.Popen(args,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding='utf8',errors='replace',creationflags=flags)
+        try:
+            for line in proc.stdout:
+                stream.write(line)
+                try:event=json.loads(line)
+                except ValueError:continue
+                if 'fraction' in event:report('Preparando Horizon',event['fraction']*100)
+            if proc.wait():raise ValueError(f'Falha na preparação do Horizon. Consulte {log}')
+        finally:
+            if proc.poll() is None:proc.terminate();proc.wait()
+    save(stamp,{'version':VERSION})
+
+
+def launch_horizon(folder,profile,token,slot,report,bundled=None):
+    if not token or profile.get('mode')!='microsoft':raise ValueError('Conecte sua conta Minecraft Java.')
+    verify_entitlement(token,profile['uuid'])
+    bundled=bundled or Path(__file__).resolve().parent/'native/horizon'
+    exe=bundled/'horizon-client.exe'
+    resources=horizon_work(slot,bundled)/'resources'
+    args=[str(exe),'--resources',str(resources),'--game-dir',str(folder),'--home',str(folder),'--session-stdin']
+    session={'name':profile['name'],'uuid':profile['uuid'],'access_token':token,'user_type':'msa'}
+    env={**os.environ,'EGC_SKIN_DIR':str(DATA/'cosmetics'/str(slot))}
+    (folder/'logs').mkdir(exist_ok=True)
+    with (folder/'logs/egc-launch.log').open('wb') as log:
+        proc=subprocess.Popen(args,cwd=folder,env=env,stdin=subprocess.PIPE,stdout=log,stderr=log,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        try:
+            with proc.stdin as pipe:pipe.write(json.dumps(session).encode())
+        except OSError:
+            if proc.poll() is None:proc.terminate()
+            proc.wait()
+            raise ValueError('O Horizon não conseguiu iniciar a sessão.')
+    return proc
+
+
 def start_java(command,game,log):
     try:
         return subprocess.Popen(command,cwd=game,stdout=log,stderr=log,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
@@ -483,9 +524,8 @@ def launch(item,game,version,profile,token,ram,slot=1):
         except ValueError: modern=True
         if modern: options["quickPlayMultiplayer"]=item["server"]
         else: options["server"],port=address(item["server"]); options["port"]=str(port)
-    runtime=DATA/("runtime" if slot==1 else "runtime-2")
-    options["executablePath"]=private_java(mc,runtime,item["minecraft"])
-    command=mc.command.get_minecraft_command(version,str(runtime),options)
+    options['jvmArguments'].extend(cosmetic_options(profile,slot))
+    command=mc.command.get_minecraft_command(version,str(DATA/("runtime" if slot==1 else "runtime-2")),options)
     out=game/"logs"
     out.mkdir(exist_ok=True)
     with (out/"egc-launch.log").open("wb") as log:
@@ -503,9 +543,8 @@ def launch_local(game,version,profile,ram,slot=1):
     local_id=uuid.UUID(bytes=hashlib.md5(('OfflinePlayer:'+name).encode('utf-8')).digest(),version=3).hex
     options={'username':name,'uuid':local_id,'token':'','gameDirectory':str(game),
              'jvmArguments':[f'-Xmx{ram}G','-Xms512M'],'launcherName':'EGC Launcher DEV','launcherVersion':VERSION}
-    mc=engine();runtime=DATA/('runtime' if slot==1 else 'runtime-2')
-    options['executablePath']=private_java(mc,runtime,version)
-    command=mc.command.get_minecraft_command(version,str(runtime),options)
+    options['jvmArguments'].extend(cosmetic_options(profile,slot))
+    command=engine().command.get_minecraft_command(version,str(DATA/('runtime' if slot==1 else 'runtime-2')),options)
     out=game/'logs';out.mkdir(exist_ok=True)
     with (out/'egc-launch.log').open('wb') as log:
         return start_java(command,game,log)

@@ -15,6 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import shutil
 from pathlib import Path
 
+import social_service
 from voicebridge import duplicate_pairs
 from common import DATA, ROOT, address, digest, pack, read, slug, configured_secret
 
@@ -53,6 +54,7 @@ class Hub:
             if not db.execute("SELECT 1 FROM meta WHERE key='seeded'").fetchone():
                 db.executemany("INSERT INTO packs VALUES(?,?)", [(i["id"], json.dumps(pack(i))) for i in read(ROOT/"catalog.json",[])])
                 db.execute("INSERT INTO meta VALUES('seeded')")
+            social_service.setup(db)
             db.commit()
 
     def dispatch(self, action, d, token=""):
@@ -98,13 +100,19 @@ class Hub:
                         if m["id"]!=member["id"]: run("INSERT INTO events(target,sender,kind,doc,created) VALUES(?,?,?,?,?)",(m["id"],member["id"],"play",json.dumps({"id":instance}),now))
                 return {"members":[m["name"] for m in members]}
             if action.startswith("admin/"): raise PermissionError("Administração indisponível nesta API.")
-            if action == "register":
-                if not re.fullmatch(r"[A-Za-z0-9_]{3,16}", d.get("name","")): raise ValueError("Use um nick de 3 a 16 letras, números ou _.")
-                key, uid = secrets.token_urlsafe(32), secrets.token_hex(6)
-                run("INSERT INTO users(id,token,name,seen) VALUES(?,?,?,?)",(uid,digest(key),d["name"],now))
-                return {"id":uid,"token":key}
-            me = run("SELECT * FROM users WHERE token=?",(digest(token),)).fetchone()
-            if not me: raise PermissionError("Perfil de comunidade inválido.")
+            scoped=action.startswith('social/')
+            if scoped: action=action[7:]
+            if action in ('register','login','recover'):
+                return social_service.authenticate(db,action,d)
+            me = run("SELECT u.* FROM social_sessions s JOIN users u ON u.id=s.uid WHERE s.hash=?",(digest(token),)).fetchone()
+            if not me and not scoped:
+                me=run("SELECT * FROM users WHERE token=?",(digest(token),)).fetchone()
+            if not me: raise PermissionError("Sessão EGC expirada. Entre novamente.")
+            if action=='logout':
+                run('DELETE FROM social_sessions WHERE hash=?',(digest(token),))
+                return {'ok':True}
+            if action in ('search','privacy','skin','skin-file','blocked','unblock','block','chat-read','chat-send'):
+                return social_service.extra(db,action,d,me)
             uid, party = me["id"], me["party"]
             if action == "link-code":
                 code=secrets.token_hex(5).upper()
@@ -119,7 +127,16 @@ class Hub:
                     run("DELETE FROM invites WHERE leader=?",(uid,))
                 else: run("UPDATE users SET party=NULL WHERE id=?",(uid,))
             target = str(d.get("target",""))
+            if action=="friend": target=social_service.resolve(db,uid,target)
             if action == "sync":
+                if 'cosmetic_uuid' in d:
+                    appearance=str(d['cosmetic_uuid'])
+                    if len(appearance)!=32 or any(c not in '0123456789abcdef' for c in appearance): appearance=''
+                    run('UPDATE users SET cosmetic_uuid=?,cosmetic_slim=? WHERE id=?',(appearance,int(bool(d.get('cosmetic_slim'))),uid))
+                if 'accountSkin' in d:
+                    url=str(d['accountSkin'] or '')
+                    if len(url)<=1500 and (not url or url.startswith('https://')):
+                        run("UPDATE users SET skin=? WHERE id=? AND skin!=? AND skin_custom=0",(url,uid,url))
                 session=str(d.get("session",""))[:64]
                 if session!=me["session"]:
                     run("UPDATE users SET session=? WHERE id=?",(session,uid))
@@ -131,33 +148,49 @@ class Hub:
                     v=voice.get(k,[]); clean[k]=[i for i in v[:8] if isinstance(i,str) and re.fullmatch(r'[a-f0-9]{12}',i)] if isinstance(v,list) else []
                 run('UPDATE users SET voice=? WHERE id=?',(json.dumps(clean),uid))
                 elapsed = max(0,now-me["seen"]) if d.get("telemetry") is True and session==me["session"] and now-me["seen"]<=20 else 0
-                run("UPDATE users SET seen=?,launcher=launcher+?,call=call+?,game=game+? WHERE id=?",(now,elapsed,elapsed if party and d.get("call") else 0,elapsed if d.get("game") else 0,uid))
+                run("UPDATE users SET seen=?,in_game=?,launcher=launcher+?,call=call+?,game=game+? WHERE id=?",(now,int(d.get("game") is True),elapsed,elapsed if party and d.get("call") else 0,elapsed if d.get("game") else 0,uid))
                 run("DELETE FROM events WHERE created<?",(now-120,))
                 run("DELETE FROM invites WHERE leader IN (SELECT id FROM users WHERE seen<?)",(now-90,))
                 run("UPDATE users SET party=NULL WHERE party IN (SELECT id FROM users WHERE id=party AND seen<?)",(now-90,))
                 run("UPDATE users SET party=NULL WHERE seen<?",(now-90,))
                 party = run("SELECT party FROM users WHERE id=?",(uid,)).fetchone()[0]
-                friends=[dict(r) for r in run("SELECT u.id,u.name,u.seen,f.accepted,f.b=? AS incoming FROM friends f JOIN users u ON u.id=CASE WHEN f.a=? THEN f.b ELSE f.a END WHERE f.a=? OR f.b=?",(uid,uid,uid,uid))]
-                members=[dict(r) for r in run("SELECT id,name,session FROM users WHERE party=? ORDER BY name",(party,))] if party else []
-                invites=[dict(r) for r in run("SELECT id,name FROM invites JOIN users ON users.id=leader WHERE target=?",(uid,))]
+                friends=[dict(r) for r in run("SELECT u.id,u.name,u.seen,u.skin,u.cosmetic_uuid,u.cosmetic_slim,u.in_game,f.requested,u.party=(u.id) AND u.privacy=\'open\' AS joinable,f.accepted,f.b=? AS incoming FROM friends f JOIN users u ON u.id=CASE WHEN f.a=? THEN f.b ELSE f.a END WHERE f.a=? OR f.b=?",(uid,uid,uid,uid))]
+                members=[dict(r) for r in run("SELECT id,name,skin,cosmetic_uuid,cosmetic_slim,session FROM users WHERE party=? ORDER BY name",(party,))] if party else []
+                invites=[dict(r) for r in run("SELECT id,name,created FROM invites JOIN users ON users.id=leader WHERE target=?",(uid,))]
                 events=[dict(r) for r in run("SELECT id,sender,kind,doc FROM events WHERE target=? AND id>? ORDER BY id LIMIT 100",(uid,int(d.get("cursor",0))))]
-                return {"id":uid,"friends":friends,"members":members,"party":party,"invites":invites,"events":events,"now":now,"turn":turn_credentials(uid,now)}
+                previews={r[0]:r[1] for r in run("SELECT sender,MAX(id) FROM social_chat WHERE (a=? OR b=?) AND sender!=? GROUP BY sender",(uid,uid,uid))}
+                latest=max(previews.values(),default=0)
+                leader=run("SELECT privacy FROM users WHERE id=?",(party,)).fetchone()
+                for f in friends:
+                    f['lastMessage']=previews.get(f['id'],0) if f['accepted'] else 0
+                snapshot={"id":uid,"name":me["name"],"skin":me["skin"],"privacy":leader[0] if leader else "private","chatRevision":latest,"friends":friends,"members":members,"party":party,"invites":invites}
+                if d.get("compact") is True:
+                    # Ignore changing heartbeat timestamps when computing the roster revision.
+                    for f in friends:
+                        f['online']=now-f.pop('seen')<35
+                    stamp=[snapshot,int(now//21600) if party else 0]
+                    revision=hashlib.sha256(json.dumps(stamp,sort_keys=True,separators=(',',':')).encode()).hexdigest()[:24]
+                    if d.get("revision")==revision:return {"unchanged":True,"revision":revision,"now":now,"events":events}
+                    snapshot["revision"]=revision
+                return {**snapshot,"events":events,"now":now,"turn":turn_credentials(uid,now) if party else []}
             if action == "friend":
                 if target==uid or not run("SELECT 1 FROM users WHERE id=?",(target,)).fetchone(): raise ValueError("Código de amigo inválido.")
                 if run("SELECT 1 FROM friends WHERE a=? AND b=?",(target,uid)).fetchone():
                     run("UPDATE friends SET accepted=1 WHERE a=? AND b=?",(target,uid))
-                else: run("INSERT OR IGNORE INTO friends(a,b) VALUES(?,?)",(uid,target))
+                else: run("INSERT OR IGNORE INTO friends(a,b,requested) VALUES(?,?,?)",(uid,target,now))
             elif action == "unfriend":
                 run("DELETE FROM friends WHERE (a=? AND b=?) OR (a=? AND b=?)",(uid,target,target,uid))
                 run("DELETE FROM invites WHERE (leader=? AND target=?) OR (leader=? AND target=?)",(uid,target,target,uid))
             elif action == "create":
                 if party: raise ValueError("Você já está em uma party.")
-                run("UPDATE users SET party=id WHERE id=?",(uid,))
+                run("UPDATE users SET party=id,privacy=\'private\' WHERE id=?",(uid,))
             elif action == "invite":
                 if party!=uid or not run("SELECT 1 FROM friends WHERE accepted AND ((a=? AND b=?) OR (a=? AND b=?))",(uid,target,target,uid)).fetchone(): raise ValueError("Convide um amigo como líder da party.")
-                run("INSERT OR IGNORE INTO invites VALUES(?,?)",(target,uid))
+                run("INSERT OR IGNORE INTO invites(target,leader,created) VALUES(?,?,?)",(target,uid,now))
             elif action == "join":
-                if not run("SELECT 1 FROM invites JOIN users ON users.id=leader WHERE target=? AND leader=? AND users.party=leader",(uid,target)).fetchone(): raise ValueError("Convite expirado.")
+                open_party=social_service.is_friend(db,uid,target) and run("SELECT 1 FROM users WHERE id=? AND party=id AND privacy='open' AND seen>?",(target,now-90)).fetchone()
+                if social_service.blocked(db,uid,target) or run("SELECT 1 FROM users u JOIN social_blocks s ON ((s.owner=u.id AND s.target=?) OR (s.target=u.id AND s.owner=?)) WHERE u.party=?",(uid,uid,target)).fetchone(): raise ValueError("Grupo indisponível.")
+                if not open_party and not run("SELECT 1 FROM invites JOIN users ON users.id=leader WHERE target=? AND leader=? AND users.party=leader",(uid,target)).fetchone(): raise ValueError("Convite expirado.")
                 if run("SELECT COUNT(*) FROM users WHERE party=?",(target,)).fetchone()[0]>=8: raise ValueError("A party está cheia.")
                 leave()
                 run("UPDATE users SET party=? WHERE id=?",(target,uid))
@@ -174,6 +207,9 @@ class Hub:
             elif action == "world":
                 if party!=uid: raise PermissionError("Somente o líder pode convidar para um mundo.")
                 item=next((p for p in catalog() if p["id"]==d["id"]),None)
+                if item is None and re.fullmatch('survival-[a-f0-9]{16}',str(d['id'])):
+                    linked=hashlib.sha256((uid+'|'+d['id']).encode()).hexdigest()[:16]
+                    item={'id':'survival-'+linked,'maintenance':False}
                 if not item or item["maintenance"]: raise ValueError("Instância indisponível.")
                 address(d["address"])
                 for row in run("SELECT id FROM users WHERE party=? AND id!=?",(uid,uid)).fetchall():

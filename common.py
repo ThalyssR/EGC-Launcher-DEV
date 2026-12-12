@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent
 DATA = Path(os.environ.get("EGC_DATA") or Path(os.getenv("LOCALAPPDATA") or Path.home()) / "EGCLauncher-DEV")
-VERSION = "0.1.25"
+VERSION = "0.2.7"
 
 def read(path, default):
     return json.loads(path.read_text(encoding="utf-8-sig")) if path.exists() else default
@@ -74,6 +74,16 @@ def pack(data):
     item['wallpaperFit']=choice('wallpaperFit',('contain','cover','art'),'contain')
     for key in ('wallpaperX','wallpaperY'):
         item[key]=max(0,min(100,int(data.get(key,50))))
+    for k in ('cropTop','cropRight','cropBottom','cropLeft'):item[k]=max(0,min(45,int(data.get(k,0))))
+    item['wallpaperZoom']=max(25,min(250,int(data.get('wallpaperZoom',100))))
+    item['wallpaperBackground']=str(data.get('wallpaperBackground','#17161c')) if re.fullmatch('#[0-9a-fA-F]{6}',str(data.get('wallpaperBackground',''))) else '#17161c'
+    item['contentAnchor']=choice('contentAnchor',('bottom-left','bottom-right','top-left','top-right','center'),'bottom-left')
+    item['profileSide']=choice('profileSide',('left','right'),'right')
+    for field in ('titleAlign','descriptionAlign','buttonsAlign'):
+        item[field]=choice(field,('inherit','start','center','end'),'inherit')
+    item['frameLocked']=data.get('frameLocked',True) is not False
+    for key,lo,hi,default in [('notesHeight',100,200,145),('profileWidth',20,34,24),('avatarScale',80,140,115)]:
+        item[key]=max(lo,min(hi,int(data.get(key,default))))
     if item["titleIcon"]: https(item["titleIcon"])
     if item["loader"]!="vanilla" and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,99}",item["loaderVersion"]): raise ValueError("Informe a versão do carregador.")
     item["maintenance"]=item["serverStatus"]=="maintenance" or (item["serverStatus"]=="auto" and item["maintenance"])

@@ -60,10 +60,14 @@ def protect(value,decode=False):
 # Only look up the two known Minecraft sound events in the already-installed assets.
 # Never accept a filename, hash or path from the HTTP client.
 def local_arrow_sound(event, data=DATA):
-    names={'shoot':('random/bow',), 'hit':('random/bowhit1','random/bowhit2','random/bowhit3','random/bowhit4'), 'snow':('random/bow',), 'snowhit':('dig/snow1','dig/snow2','dig/snow3','dig/snow4'), 'explode':('random/explode1','random/explode2','random/explode3','random/explode4'), 'fuse':('random/fuse',)}
+    names={'shoot':('random/bow',), 'hit':('random/bowhit1','random/bowhit2','random/bowhit3','random/bowhit4'), 'snow':('random/bow',), 'snowhit':('dig/snow1','dig/snow2','dig/snow3','dig/snow4'), 'explode':('random/explode1','random/explode2','random/explode3','random/explode4'), 'eat':('random/eat1','random/eat2','random/eat3'),'oink':('mob/pig/say1','mob/pig/say2','mob/pig/say3'),'break':('dig/grass1','dig/grass2','dig/stone1'),'fuse':('random/fuse',)}
     if event not in names: return None
-    for runtime in ('runtime','runtime-2'):
-        assets=data/runtime/'assets'
+    roots=[data/'runtime',data/'runtime-2']
+    if event in ('eat','oink'):
+        import mascot
+        roots.extend([mascot.GAME,mascot.CURSE/'Install'])
+    for runtime in roots:
+        assets=runtime/'assets'
         try:
             indexes=sorted((assets/'indexes').glob('*.json'),key=lambda p:p.stat().st_mtime,reverse=True)[:12]
         except OSError: continue
@@ -113,7 +117,10 @@ class Desktop:
         self.settings.pop('discordApplicationId',None)
         if self.settings['profile'] and not self.settings['profiles']:
             self.settings['profiles']=[self.settings['profile']]
-        legacy=DATA/'account.bin'
+        if self.cfg.get('releaseChannel')!='dev':
+            self.settings['profiles']=[p for p in self.settings['profiles'] if p.get('mode')=='microsoft']
+            if (self.settings.get('profile') or {}).get('mode')=='guest': self.settings['profile']=None
+        legacy=DATA/'account.bin' 
         active=self.settings.get('profile')
         if legacy.exists() and active and active['mode']=='microsoft':
             target=self.account_file(active); target.parent.mkdir(parents=True,exist_ok=True)
@@ -161,6 +168,7 @@ class Desktop:
         except HTTPError as e:
             try:msg=json.load(e)["error"]
             except Exception:msg=f"Hub EGC respondeu HTTP {e.code}."
+            if e.code in (401,403) and action=="sync": raise PermissionError("Sessão EGC expirada.") from None
             raise ValueError(msg) from None
     def profile_id(self,p):
         return p['mode']+':'+(p.get('uuid') or p['name'].lower())
@@ -171,7 +179,7 @@ class Desktop:
     def refresh_profiles(self):
         if self.sessions:
             disk=read(DATA/'settings.json',{})
-            self.settings['profiles']=disk.get('profiles',self.settings['profiles'])
+            self.settings['profiles']=[p for p in disk.get('profiles',self.settings['profiles']) if self.cfg.get('releaseChannel')=='dev' or p.get('mode')=='microsoft']
     def persist(self,keys=()):
         if not self.sessions: save(DATA/'settings.json',self.settings); return
         with self.transaction():
@@ -191,9 +199,6 @@ class Desktop:
         with self.transaction():
             if self.job['phase'] in ('install','starting','playing','updating'): raise ValueError('Encerre o jogo antes de trocar de conta.')
             if p and self.sessions and self.sessions.busy(self.profile_id(p)): raise ValueError('Esta conta já está em uso em outro EGC Launcher.')
-            if self.settings['profile'] and (not p or self.profile_id(p)!=self.profile_id(self.settings['profile'])):
-                try: self.talk('leave',{},self.identity())
-                except Exception: pass
             self.pending=None
             self.settings['profile']=p
             if self.sessions: self.sessions.claim(self.profile_id(p) if p else '',p['name'] if p else 'Sem conta')
@@ -216,12 +221,20 @@ class Desktop:
         try: self.talk('leave',{},self.identity())
         except Exception: pass
     def social_key(self,profile=None):
-        p=profile or self.settings.get('profile')
-        return self.profile_id(p) if p else 'no-profile'
+        if profile is None: return self.launcher_session_key()
+        return self.profile_id(profile)
     def social_file(self,key):
         return DATA/'social-v21'/(hashlib.sha256((self.remote+'|'+key).encode()).hexdigest()+'.bin')
+    def launcher_session_key(self):
+        install=os.getenv('EGC_INSTALL_ID')
+        if not install and DATA.name!='EGCLauncher-Store':
+            edition='DEV' if self.cfg.get('releaseChannel')=='dev' else 'Public'
+            marker=Path(os.getenv('LOCALAPPDATA') or Path.home())/'EGCLauncher-Binaries'/edition/'installation.id'
+            try: install=marker.read_text(encoding='ascii').strip()
+            except OSError: pass
+        return 'launcher-slot-'+str(self.slot)+'|'+(install or 'portable')
     def social_record(self,key=None):
-        path=self.social_file(key or self.social_key())
+        path=self.social_file(key or self.launcher_session_key())
         if not path.exists():return None
         try:
             stamp=path.stat().st_mtime_ns
@@ -237,7 +250,7 @@ class Desktop:
     def social_auth(self,action,d,key=None):
         if action not in ('login','register','recover'):raise ValueError('Operação inválida.')
         result=self.talk(action,{k:d.get(k,'') for k in ('name','pin','recovery')})
-        path=self.social_file(key or self.social_key());path.parent.mkdir(parents=True,exist_ok=True)
+        path=self.social_file(key or self.launcher_session_key());path.parent.mkdir(parents=True,exist_ok=True)
         temp=path.with_name('.'+secrets.token_hex(8)+'.tmp');temp.write_bytes(protect(json.dumps({k:result[k] for k in ('id','name','token')}).encode()));os.replace(temp,path)
         return {k:result[k] for k in ('id','name','recovery') if k in result}
     def report(self,label,progress):
@@ -256,25 +269,143 @@ class Desktop:
             self.job={**self.job,'text':'Cancelando…','canceling':True,'percent':None}
             if self.process and self.process.poll() is None: self.process.terminate()
             return self.job
+    def journal_path(self, identity):
+        key=hashlib.sha256(identity.encode()).hexdigest()
+        return DATA/'journals'/(key+'.json')
+
+    def local_worlds(self):
+        return read(DATA/'survival-instances.json',{})
+
+    def wardrobe(self,record):
+        path=self.journal_path(record['id']).with_suffix('.skins.json')
+        saved=read(path,[])
+        active=self.settings.get('launcherSkins',{}).get(record['id'],'')
+        if isinstance(saved,list):
+            saved={'items':saved,'mode':'egc' if active or not self.game_profile(self.settings.get('profile')) else 'microsoft'}
+        if active.startswith('data:image/png;base64,') and all(x['skin']!=active for x in saved['items']):
+            saved['items'].append({'name':'Skin atual','skin':active,'slim':False})
+        if saved['mode']=='microsoft' and not self.game_profile(self.settings.get('profile')):
+            saved['mode']='egc'
+        return path,saved,active
+
+    def edit_wardrobe(self,record,d):
+        path,data,active=self.wardrobe(record)
+        mode=d.get('mode',data['mode'])
+        profile=self.game_profile(self.settings.get('profile'))
+        if mode not in ('microsoft','egc','friends'): raise ValueError('Modo inválido.')
+        if mode=='microsoft' and not profile: raise ValueError('Entre com Microsoft.')
+        skin=d.get('skin',active)
+        item=next((x for x in data['items'] if x['skin']==skin),None)
+        if skin and not item:
+            if not skin.startswith('data:image/png;base64,') or len(skin)>25000: raise ValueError('Use uma skin PNG.')
+            raw=base64.b64decode(skin.split(',',1)[1],validate=True)
+            if raw[:8]!=bytes.fromhex('89504e470d0a1a0a') or int.from_bytes(raw[16:20],'big')!=64 or int.from_bytes(raw[20:24],'big') not in (32,64): raise ValueError('Formato de skin inválido.')
+            item={'name':str(d.get('name','Skin'))[:64],'skin':skin,'slim':False}
+            data['items'].append(item)
+        if item and d.get('delete'):
+            data['items'].remove(item)
+            skin=active if active!=skin else next((x['skin'] for x in data['items']),'')
+        elif item and 'slim' in d:
+            item['slim']=bool(d['slim'])
+            if d.get('toggleOnly'): skin=active
+        if mode=='microsoft': skin=''
+        data['mode']=mode
+        data['last']=skin or data.get('last','')
+        if not any(x['skin']==data['last'] for x in data['items']):data['last']=''
+        source=(profile or {}).get('skin','') if mode=='microsoft' else skin
+        self.talk('skin',{'skin':source,'automatic':mode=='microsoft'},record['token'])
+        save(path,data)
+        self.settings.setdefault('launcherSkins',{})[record['id']]=skin
+        self.persist(('launcherSkins',))
+        return {'ok':True}
+
+    def cosmetic_state(self,record):
+        _,data,active=self.wardrobe(record)
+        p=self.settings.get('profile') or {}
+        if self.cfg.get('releaseChannel')!='dev':p=self.game_profile(p) or {}
+        key=p.get('uuid','').replace('-','').lower()
+        if p.get('mode')=='guest':
+            key=uuid.UUID(bytes=hashlib.md5(('OfflinePlayer:'+p['name']).encode()).digest(),version=3).hex
+        slim=any(x.get('slim') and x['skin']==active for x in data['items'])
+        return {'cosmetic_uuid':key if active and data['mode']=='egc' else '', 'cosmetic_slim':slim,'skin':active}
+
+    def cache_cosmetics(self,own,roster,token):
+        directory=DATA/'cosmetics'/str(self.slot)
+        directory.mkdir(parents=True,exist_ok=True)
+        keep={}
+        for row in [own,*roster]:
+            key=row.get('cosmetic_uuid','')
+            if not re.fullmatch('[a-f0-9]{32}',key) or key in keep: continue
+            skin=row.get('skin','')
+            if not skin: continue
+            model='slim' if row.get('cosmetic_slim') else 'classic'
+            if skin.startswith('skin:'):
+                digest=skin[5:]
+                if not re.fullmatch('[a-f0-9]{64}',digest):continue
+                if (directory/f'{key}.{model}.{digest}.png').exists():
+                    keep[key]=f'{key}.{model}.{digest}.png'
+                    continue
+                skin=self.talk('skin-file',{'key':skin},token).get('skin','')
+            if not skin.startswith('data:image/png;base64,') or len(skin)>25000:continue
+            raw=base64.b64decode(skin.split(',',1)[1],validate=True)
+            digest=hashlib.sha256(raw).hexdigest()
+            if row is not own and row.get('skin')!='skin:'+digest:continue
+            file=directory/f'{key}.{model}.{digest}.png'
+            if not file.exists():
+                tmp=file.with_suffix('.tmp')
+                tmp.write_bytes(raw)
+                os.replace(tmp,file)
+            keep[key]=file.name
+        for file in directory.glob('*.png'):
+            key=file.name.split('.')[0]
+            if keep.get(key)!=file.name:
+                file.unlink(missing_ok=True)
+
+    def survival_versions(self, loader):
+        if loader not in ('vanilla','fabric','forge','neoforge'):
+            raise ValueError('Carregador desconhecido.')
+        cache=getattr(self,'version_lists',{})
+        if loader in cache and time.monotonic()-cache[loader][0]<3600:
+            return cache[loader][1]
+        mc=game.engine()
+        if loader=='vanilla':
+            versions=[v['id'] for v in mc.utils.get_version_list() if v['type']=='release']
+        else:
+            from minecraft_launcher_lib.mod_loader import get_mod_loader
+            versions=get_mod_loader(loader).get_minecraft_versions(True)
+        versions=[v for v in versions if re.fullmatch(r'[0-9]+(?:[.][0-9]+)+',v)]
+        versions.sort(key=lambda v:tuple(map(int,v.split('.'))),reverse=True)
+        cache[loader]=(time.monotonic(),versions)
+        self.version_lists=cache
+        return versions
+
     def start(self,id,world=None,party_launch=False,download_only=False,repair=False):
         with self.lock:
             if self.worker_active or self.job["phase"] in ("install","starting","playing","updating","restart"): raise ValueError("Já existe uma sessão em andamento.")
-            item=next((pack(p) for p in self.talk("catalog",{}) if p["id"]==id),None)
+            item=self.local_worlds().get(id) if id.startswith('survival-') else None
+            if item is None:
+                item=next((pack(p) for p in self.talk("catalog",{}) if p["id"]==id),None)
+
             if not item or item["maintenance"]: raise ValueError("Esta instância está indisponível.")
             if world:
                 address(world)
                 item["server"]=world
             active=self.settings.get("profile")
             local_test=bool(active and active.get('mode')=='guest' and self.cfg.get('releaseChannel')=='dev')
+            if item.get('executor')=='horizon' and local_test: raise ValueError('Entre com Microsoft para jogar no Horizon.')
             profile=active if local_test else self.game_profile(active)
             if not download_only and not profile: raise ValueError("Escolha um perfil para jogar em Gerenciar conta.")
             if not download_only and self.sessions and self.sessions.busy(self.profile_id(profile)): raise ValueError("A conta Minecraft vinculada está em uso em outra sessão.")
+            record=self.social_record() if hasattr(self,'remote') else None
+            stats_id=(record or {}).get('id') or (self.profile_id(profile) if profile else '')
             ram=None if download_only else memory.effective(self.settings["ram"].get(id,item["ram"]))
             self.cancel_event.clear()
             self.stop_requested=False
             self.worker_active=True
             self.job={"phase":"install" if download_only else "starting","text":"Reparando instância" if repair else "Verificando instância" if download_only else "Preparando Minecraft","percent":None,"pack":id,"download":False,"repair":repair,"operation":"repair" if repair else "download" if download_only else "play"}
-        def worker():
+        hide_after=time.time()+16 if item.get('survival') and not download_only else 0
+        self.animation_end=None
+        def worker(item=item):
             launch_started=time.monotonic()
             def timing(phase):
                 try:
@@ -327,7 +458,20 @@ class Desktop:
                         time.sleep(.1)
                     if self.exiting: return
                     if auth_future and auth_future.done():token=auth_future.result()
+                    if item.get('executor')=='horizon':
+                        import survival
+                        engine_dir=survival.horizon(item.get('rustBuild'),self.report)
+                        item={**item,'minecraft':read(engine_dir/'research-lock.json',{})['minecraft']['version']}
+                        launch_tag=item.get('rustBuild','')
+                        if launch_tag:
+                            with self.transaction():
+                                worlds=self.local_worlds()
+                                if id in worlds:
+                                    worlds[id]['minecraft']=item['minecraft']
+                                    save(DATA/'survival-instances.json',worlds)
                     folder,version,changed=game.install(item,self.report,slot=self.slot,repair=repair)
+                    if item.get('executor')=='horizon':
+                        game.prepare_horizon(self.slot,self.report,engine_dir)
                 finally: install_lock.close()
                 timing("instance-ready")
                 if auth_future:
@@ -337,18 +481,21 @@ class Desktop:
                 if download_only:
                     self.job={"phase":"idle","text":"Instância instalada.","percent":100,"pack":id,"installed":True,"download":changed,"repair":repair,"operation":"repair" if repair else "download"}
                     return
-                if changed and self.settings["telemetry"]:
+                if changed and not item.get("survival") and self.settings["telemetry"]:
                     try: self.talk("downloaded",{"id":id},self.identity())
                     except Exception: pass
                 self.job={**self.job,"download":changed}
                 with self.lock:
                     if self.exiting: return
                     self.report("Iniciando Minecraft",None)
+                    launch_profile={**profile,'egcPort':PORT}
                     voicebridge.apply_devices(folder,self.settings.get('audio',{}))
-                    if local_test:
-                        self.process=game.launch_local(folder,version,profile,ram,slot=self.slot)
+                    if item.get('executor')=='horizon':
+                        self.process=game.launch_horizon(folder,launch_profile,token,self.slot,self.report,engine_dir)
+                    elif local_test:
+                        self.process=game.launch_local(folder,version,launch_profile,ram,slot=self.slot)
                     else:
-                        self.process=game.launch(item,folder,version,profile,token,ram,slot=self.slot)
+                        self.process=game.launch(item,folder,version,launch_profile,token,ram,slot=self.slot)
                     try: self.game_job=lifecycle.bind_game(self.process)
                     except OSError:
                         self.process.terminate()
@@ -358,7 +505,10 @@ class Desktop:
                 # Native host observes the real Java window before minimizing.
                 if self.sessions:
                     (self.sessions.root/f'{self.slot}.game-ready.json').unlink(missing_ok=True)
-                    save(self.sessions.root/f'{self.slot}.game.json',{'pid':os.getpid(),'gamePid':self.process.pid})
+                    while self.process.poll() is None and time.time()<hide_after and not self.cancel_event.is_set():
+                        if self.animation_end is not None and time.time()>=self.animation_end+3:break
+                        time.sleep(.08)
+                    save(self.sessions.root/f'{self.slot}.game.json',{'pid':os.getpid(),'gamePid':self.process.pid,'hideAfter':self.animation_end+3 if self.animation_end else 0})
                 started=time.monotonic()
                 while self.process.poll() is None and not self.cancel_event.is_set():
                     if sys.platform!='win32' or '--headless' in sys.argv or not self.sessions or (self.sessions.root/f'{self.slot}.game-ready.json').exists() or time.monotonic()-started>120:
@@ -372,7 +522,7 @@ class Desktop:
                     self.job={**self.job,"phase":"playing","text":"Minecraft em execução","percent":100}
                     self.presence_pack=item.get("name",id);self.presence_started=time.time();self.update_presence()
                 timing("window-wait-finished")
-                if party_launch and self.process.poll() is None:
+                if party_launch and not item.get('survival') and self.process.poll() is None:
                     try: self.talk("play",{"id":id},self.identity())
                     except (ValueError,OSError,PermissionError): pass
                 while self.process.poll() is None and self.settings.get('discordServer'):
@@ -389,7 +539,16 @@ class Desktop:
                             if confirmed!=self.job.get('serverConfirmed'):self.job={**self.job,'serverConfirmed':confirmed};self.update_presence()
                         except (OSError,ValueError,IndexError):pass
                     time.sleep(.5)
+                played=self.job.get('phase')=='playing'
                 code=self.process.wait()
+                if played and stats_id:
+                    with self.transaction():
+                        path=self.journal_path(stats_id)
+                        stats=read(path,{})
+                        stats['seconds']=stats.get('seconds',0)+int(time.monotonic()-started)
+                        stats['sessions']=stats.get('sessions',0)+1
+                        stats['instances']=sorted(set(stats.get('instances',[]))|{id})
+                        save(path,stats)
                 if self.stop_requested and code==0: code=0
                 self.job={"phase":"idle" if code==0 else "error","text":"Jogo encerrado" if code==0 else f"Minecraft fechou com código {code}. Consulte {folder/'logs'/'egc-launch.log'}.","percent":0}
             except InterruptedError:
@@ -433,6 +592,46 @@ class Desktop:
         return self._api(action,d)
     def _api(self,action,d):
         self.touched=time.time()
+        if action=='mascot-motion':
+            import mascot
+            return mascot.gait()
+        if action=='open-link':
+            webbrowser.open(https(str(d.get('url',''))))
+            return {'ok':True}
+        if action=='journey':
+            record=self.social_record()
+            profile=self.settings.get('profile')
+            key=(record or {}).get('id') or (self.profile_id(profile) if profile else '')
+            return read(self.journal_path(key),{}) if key else {}
+        if action=='warden-end':
+            if self.job.get('pack')==d.get('id') and self.job.get('phase') in ('starting','install'):
+                self.animation_end=time.time()
+            return {}
+        if action=='survival-versions':
+            return self.survival_versions(d.get('loader'))
+        if action=='survival-list':
+            return list(self.local_worlds().values())
+        if action in ('survival-create','survival-edit','survival-delete','loader-list','horizon-list'):
+            import survival
+            return survival.manage(self,action,d)
+        if action.startswith('transfer/'):
+            import survival
+            return survival.files(self,action.split('/')[1],d)
+        if action=='survival-folder':
+            key=d.get('id')
+            if key not in self.local_worlds(): raise ValueError('Selecione uma instância.')
+            directory=DATA/('instances' if self.slot==1 else 'instances-2')/key/'game'
+            directory.mkdir(parents=True,exist_ok=True)
+            os.startfile(directory)
+            return {}
+        if action in ('skin-inventory','launcher-skin'):
+            record=self.social_record()
+            if not record: raise PermissionError('Entre na sua conta EGC.')
+            with self.transaction(),self.lock:
+                if action=='launcher-skin':return self.edit_wardrobe(record,d)
+                _,data,active=self.wardrobe(record)
+                profile=self.game_profile(self.settings.get('profile'))
+                return {**data,'active':active,'original':(profile or {}).get('skin',''),'connected':bool(profile)}
         if action=="memory": return memory.info()
         if action.startswith('community/'):
             op=action.split('/',1)[1]
@@ -440,16 +639,18 @@ class Desktop:
                 record=self.social_record()
                 if record:
                     try:self.talk('leave',{},record['token']);self.talk('logout',{},record['token'])
-                    finally:self.social_file(self.social_key()).unlink(missing_ok=True)
+                    finally:self.social_file(self.launcher_session_key()).unlink(missing_ok=True)
                 return {'ok':True}
-            profile=self.settings.get('profile')
-            if profile and profile.get('mode')=='guest' and str(d.get('name','')).lower()!=profile['name'].lower():raise ValueError('Use o nick do perfil visitante selecionado.')
             return self.social_auth(op,d)
         if action=="state":
             if self.job.get('stopping') and time.monotonic()-getattr(self,'stop_at',0)>15:
                 self.job={**self.job,'stopping':False,'text':'Minecraft continua aberto. Feche pelo menu do jogo ou tente Parar novamente.'};self.stop_requested=False
             self.update_presence()
-            return {"memory":memory.info(),"settings":self.settings,"version":VERSION,"job":self.job,"update":self.update and self.update["version"],"discord":self.cfg.get("discord",""),"ice":self.cfg.get("iceServers",[]),"local":not self.remote,"catalogOrigin":self.remote or "Hub local","startup":"--startup" in sys.argv,"oauthRevision":self.oauth_revision,"slot":self.slot,"socialSaved":bool(self.social_record())}
+            social=self.social_record() or {}
+            appearance=self.wardrobe(social)[1] if social and social.get('id') else {}
+            active=self.settings.get('launcherSkins',{}).get((social or {}).get('id'),'')
+            slim=any(x.get('slim') and x.get('skin')==active for x in appearance.get('items',[]))
+            return {"skinMode":appearance.get("mode"),"skinSlim":slim,"memory":memory.info(),"settings":{**{k:v for k,v in self.settings.items() if k!="launcherSkins"},"launcherSkin":self.settings.get("launcherSkins",{}).get(social.get("id"),"")},"version":VERSION,"job":self.job,"update":self.update and self.update["version"],"discord":self.cfg.get("discord",""),"ice":self.cfg.get("iceServers",[]),"local":not self.remote,"catalogOrigin":self.remote or "Hub local","startup":"--startup" in sys.argv,"oauthRevision":self.oauth_revision,"slot":self.slot,"socialName":social.get("name",""),"socialSaved":bool(social),"socialId":social.get("id",""),"channel":self.cfg.get("releaseChannel")}
         if action=='exit':
             self.exit()
             return {}
@@ -520,27 +721,28 @@ class Desktop:
             with self.lock:
                 if self.sessions:
                     disk=read(DATA/"settings.json",{})
-                    for k in ("startup","notifications","overlay","follow","telemetry","onboarded","ram","discordServer"):
+                    for k in ("startup","notifications","overlay","follow","telemetry","startupAsked","onboarded","ram","discordServer"):
                         if k in disk: self.settings[k]=disk[k]
                 if "startup" in d: startup(bool(d["startup"]))
-                for k in ("startup","notifications","overlay","follow","telemetry","onboarded","discordServer"):
+                for k in ("startup","notifications","overlay","follow","telemetry","startupAsked","onboarded","discordServer"):
                     if k in d: self.settings[k]=bool(d[k])
                 if "ram" in d:
                     from common import slug
                     id=slug(d["id"]); ram=memory.validate(d["ram"])
                     if ram: self.settings["ram"][id]=ram
                     else: self.settings["ram"].pop(id,None)
-                self.persist(tuple(k for k in ('startup','notifications','overlay','follow','telemetry','onboarded','ram','discordServer') if k in d))
+                self.persist(tuple(k for k in ('startup','notifications','overlay','follow','telemetry','startupAsked','onboarded','ram','discordServer') if k in d))
             self.update_presence()
             return self.settings
         if action=="guest":
-            if not re.fullmatch(r"[a-zA-Z0-9_]{3,16}",d.get("name","")): raise ValueError("Use um nick com 3 a 16 letras, números ou _.")
-            p={"mode":"guest","name":d["name"]}
-            if self.job['phase'] in ('install','starting','playing','updating'):raise ValueError('Encerre o jogo antes de trocar de conta.')
-            if self.sessions and self.sessions.busy(self.profile_id(p)):raise ValueError('Conta já em uso neste computador.')
-            result=self.social_auth(d.get('operation','login'),d,self.social_key(p))
-            p['name']=result['name'];self.switch(p);self.remember(p)
-            return result
+            if self.cfg.get('releaseChannel')!='dev': raise PermissionError('Use sua conta Microsoft para jogar.')
+            record=self.social_record()
+            if not record and d.get('pin'):
+                record=self.social_auth(d.get('operation','login'),d)
+            if not record: raise PermissionError('Entre na sua conta EGC.')
+            p={'mode':'guest','name':record['name']}
+            self.switch(p);self.remember(p)
+            return {'ok':True}
         if action=="logout":
             self.switch(None)
             return {}
@@ -558,9 +760,29 @@ class Desktop:
             name=action[4:]
             if name.startswith(("admin/","plugin/")): raise PermissionError("Operação indisponível no launcher.")
             if name=="sync":
+                record=self.social_record()
+                social_id=(record or {}).get('id')
+                own=self.cosmetic_state(record) if record else {}
+                d.update({k:v for k,v in own.items() if k!='skin'})
+                if not self.settings.get('launcherSkins',{}).get(social_id):
+                    d['accountSkin']=(self.settings.get('profile') or {}).get('skin','')
                 d["game"]=self.job["phase"]=="playing"
                 d["telemetry"]=self.settings["telemetry"]
-            return self.talk(name,d,self.identity())
+            token=self.identity()
+            try:
+                result=self.talk(name,d,token)
+                if name=='sync' and record and self.social_record()==record:
+                    if not result.get('unchanged'):
+                        self.cosmetic_peers=[x for x in result.get('friends',[]) if x.get('accepted')]+result.get('members',[])
+                        self.cosmetic_owner=record['id']
+                    if getattr(self,'cosmetic_owner',None)!=record['id']:self.cosmetic_peers=[]
+                    try:self.cache_cosmetics(own,getattr(self,'cosmetic_peers',[]),token)
+                    except (ValueError,OSError,PermissionError):pass
+                return result
+            except PermissionError:
+                if name=='sync' and (self.social_record() or {}).get('token')==token:
+                    self.social_file(self.launcher_session_key()).unlink(missing_ok=True)
+                raise
         if action=="check-update":
             self.update=updates.latest(read(ROOT/"community.json",{}).get("releaseRepository",""))
             return {"version":self.update and self.update["version"]}
@@ -613,8 +835,6 @@ def confirm_second():
 
 def main():
     global PORT,ORIGIN,REDIRECT
-    import httpdiag
-    httpdiag.start()
     sessions=multi.Sessions(DATA)
     if not sessions.acquire(confirm_second): return
     try:
@@ -650,6 +870,7 @@ def start_shared_tray(sessions, executable):
         ready.unlink(missing_ok=True)
 
 def run_session(app,sessions):
+    global PORT,ORIGIN,REDIRECT
     cookie_name=f'egcDevSession{sessions.slot}'
     title=f'EGC Launcher DEV · ElGatoCarioca [{sessions.slot}-{os.getpid()}]'
     cookie=secrets.token_urlsafe(32)
@@ -672,8 +893,18 @@ def run_session(app,sessions):
                 except ValueError as e: msg=str(e)
                 except Exception: msg="Falha ao conectar a conta. Verifique a permissão do aplicativo e tente novamente."
                 return self.send(msg.encode(),kind="text/plain; charset=utf-8")
+            if re.fullmatch('/egc-texture/[0-9a-f]{64}',loc.path):
+                digest=loc.path.rsplit('/',1)[1]
+                for png in (DATA/'cosmetics'/str(app.slot)).glob('*.'+digest+'.png'):
+                    raw=png.read_bytes()
+                    if hashlib.sha256(raw).hexdigest()==digest: return self.send(raw,kind='image/png')
+                return self.send({},404)
             if not self.authorized(): return self.send({"error":"Abra Iniciar.cmd."},403)
-            if loc.path in ('/audio/arrow/shoot','/audio/arrow/hit','/audio/arrow/snow','/audio/arrow/snowhit','/audio/arrow/explode','/audio/arrow/fuse'):
+            if loc.path in ('/mascot/pig.png','/mascot/carrot.png','/mascot/grass.png','/mascot/grass_top.png','/mascot/grass_bottom.png'):
+                import mascot
+                raw=mascot.texture(loc.path.split('/')[-1][:-4])
+                return self.send(raw or b'',200 if raw else 404,'image/png')
+            if loc.path in ('/audio/arrow/shoot','/audio/arrow/hit','/audio/arrow/snow','/audio/arrow/snowhit','/audio/arrow/explode','/audio/arrow/fuse','/audio/arrow/eat','/audio/arrow/break','/audio/arrow/oink'):
                 raw=local_arrow_sound(loc.path.rsplit('/',1)[-1])
                 return self.send(raw,kind='audio/ogg') if raw else self.send({},404)
             if loc.path in tuple('/item/'+name+'.png' for name in ('bow','bow_pulling_0','bow_pulling_1','bow_pulling_2','snowball','arrow','tnt')):
@@ -691,7 +922,15 @@ def run_session(app,sessions):
             try: self.send(app.api(self.path.removeprefix("/api/"),self.payload()))
             except PermissionError as e: self.send({"error":str(e)},403)
             except Exception as e: self.send({"error":str(e) or "Falha na operação."},400)
-    server=LocalServer(('127.0.0.1',PORT),Handler)
+    try:
+        server=LocalServer(('127.0.0.1',PORT),Handler)
+    except OSError as exc:
+        import errno
+        if exc.errno not in (errno.EADDRINUSE,10048): raise
+        server=LocalServer(('127.0.0.1',0),Handler)
+        PORT=server.server_address[1]
+        ORIGIN=f'http://127.0.0.1:{PORT}'
+        REDIRECT=ORIGIN+'/oauth/callback'
     url=ORIGIN+'/open?k='+entry
     sessions.update(url=url,title=title)
     def watch():

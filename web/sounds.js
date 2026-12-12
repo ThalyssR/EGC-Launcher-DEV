@@ -40,7 +40,7 @@
     const arrowBuffers={};
     window.egcPrimeArrowAudio=()=>{
         if(!toggle.checked)return;
-        try{context??=new AudioContext();context.resume().catch(()=>{});for(const event of ['shoot','hit','snow','snowhit','explode','fuse'])if(!arrowBuffers[event])arrowBuffers[event]=fetch('/audio/arrow/'+event).then(r=>{if(!r.ok)throw Error();return r.arrayBuffer()}).then(raw=>context.decodeAudioData(raw)).catch(()=>null);}catch{}
+        try{context??=new AudioContext();context.resume().catch(()=>{});for(const event of ['shoot','hit','snow','snowhit','explode','fuse','break'])if(!arrowBuffers[event])arrowBuffers[event]=fetch(['break','fuse','explode'].includes(event)?'terrain/'+event+'.ogg':'/audio/arrow/'+event).then(r=>{if(!r.ok)throw Error();return r.arrayBuffer()}).then(raw=>context.decodeAudioData(raw)).catch(()=>null);}catch{}
     };
     window.egcArrowSound=async event=>{
         if(!toggle.checked||!context||!level)return;

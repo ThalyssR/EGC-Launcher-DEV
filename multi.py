@@ -55,13 +55,40 @@ class Sessions:
                 else:
                     self.path(n).unlink(missing_ok=True); self.command(n).unlink(missing_ok=True); (self.root/f'{n}.quit.json').unlink(missing_ok=True)
             return result
+    def visible(self,session):
+        if os.name!='nt': return True
+        import ctypes
+        pid=session.get('shellPid')
+        if not pid:return False
+        user=ctypes.windll.user32
+        found=[]
+        @ctypes.WINFUNCTYPE(ctypes.c_int,ctypes.c_void_p,ctypes.c_void_p)
+        def visit(hwnd,_):
+            owner=ctypes.c_ulong()
+            h=ctypes.c_void_p(hwnd)
+            user.GetWindowThreadProcessId(h,ctypes.byref(owner))
+            if owner.value==pid and user.IsWindowVisible(h) and not user.IsIconic(h):
+                title=ctypes.create_unicode_buffer(256)
+                user.GetWindowTextW(h,title,256)
+                if title.value.startswith('EGC Launcher'):found.append(hwnd)
+            return 1
+        user.EnumWindows(visit,0)
+        return bool(found)
+
     def acquire(self,confirm):
         # Keep registry locked only while reserving; never while showing a dialog.
         accepted=False
         while True:
             with self.transaction():
                 active=self.active()
-                if len(active)>=2 or any(x.get('updating') for x in active): return False
+                if any(x.get('updating') for x in active):return False
+                hidden=next((x for x in active if not self.visible(x)),None)
+                if hidden or len(active)>=2:
+                    session=hidden or active[0]
+                    path=self.command(session['slot'])
+                    if '--startup' not in __import__('sys').argv and not path.exists():
+                        save(path,{'pid':session['pid'],'action':'show'})
+                    return False
                 if not active or accepted:
                     n=next(n for n in (1,2) if n not in {x['slot'] for x in active})
                     lock=FileLock(self.root/f'{n}.lock')

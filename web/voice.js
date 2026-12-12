@@ -23,6 +23,10 @@ class PartyVoice {
  async signal(id,signal){return this.request('hub/signal',{target:id,signal})}
  async add(id,offerer=false){
   const pc=new RTCPeerConnection({iceServers:this.ice||[]});const p={pc,id};this.peers.set(id,p);
+  if(typeof partyFiles!=='undefined'&&pc.createDataChannel){
+   if(offerer)partyFiles.attach(id,pc.createDataChannel('egc-party-v1'));
+   else pc.ondatachannel=e=>partyFiles.attach(id,e.channel)
+  }
   if(offerer){
    p.audio=pc.addTransceiver('audio',{direction:'sendrecv'});await this.attach(p)
   }

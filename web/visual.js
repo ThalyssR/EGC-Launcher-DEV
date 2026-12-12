@@ -1,4 +1,7 @@
 const icons={
+ sword:'<path d="m4 20 5-5m-3-3 6 6m-4-5L18 3l3-1-1 5-10 9"/>',
+ folder:'<path d="M3 6h7l2 2h9v11H3z"/>',
+ message:'<path d="M4 4h16v12H9l-5 4z"/>',
  home:'<path d="m3 10 9-7 9 7v10H15v-6H9v6H3z"/>',
  users:'<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2m1-15a3 3 0 0 1 0 6m2 3a6 6 0 0 1 3 5"/>',
  user:'<circle cx="12" cy="7" r="3.5"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/>',
@@ -48,7 +51,13 @@ const skinCache=new Map();
 function texture(name,url){
  if(!url&&!/^[A-Za-z0-9_]{3,16}$/.test(name||''))return Promise.resolve(defaultSkin);
  const src=url||'https://skinsystem.ely.by/skins/'+encodeURIComponent(name)+'.png';
- let parsed;try{parsed=new URL(src);if(parsed.protocol!=='https:'||parsed.username||parsed.password)return Promise.resolve(defaultSkin)}catch{return Promise.resolve(defaultSkin)}
+ if(/^skin:[0-9a-f]{64}$/.test(src)){
+  const cached=skinCache.get(src);if(cached)return cached.promise;
+  const promise=api('hub/skin-file',{key:src}).then(v=>v.skin?texture('',v.skin):defaultSkin).catch(()=>{skinCache.delete(src);return defaultSkin});
+  skinCache.set(src,{at:Date.now(),promise});return promise;
+ }
+ const local=src.length<=25000&&/^data:image\/png;base64,[a-zA-Z0-9+/=]+$/.test(src);
+ let parsed;try{parsed=new URL(src);if((!local&&parsed.protocol!=='https:')||parsed.username||parsed.password)return Promise.resolve(defaultSkin)}catch{return Promise.resolve(defaultSkin)}
  const now=Date.now(),cached=skinCache.get(src);if(cached&&now-cached.at<60000)return cached.promise;
  const promise=new Promise(resolve=>{const img=new Image();let done=false;const finish=value=>{if(done)return;done=true;clearTimeout(timer);resolve(value)};const timer=setTimeout(()=>finish(defaultSkin),10000);img.referrerPolicy='no-referrer';img.onload=()=>{const w=img.naturalWidth,h=img.naturalHeight;finish(w>=64&&w<=1024&&w%64===0&&(h===w||h===w/2)?img:defaultSkin)};img.onerror=()=>finish(defaultSkin);img.src=src});
  skinCache.set(src,{at:now,promise});if(skinCache.size>128)skinCache.delete(skinCache.keys().next().value);return promise;
@@ -77,7 +86,7 @@ const egcAvatar=(()=>{
   {n:[0,-1,0],a:[-w/2,0,-d/2],b:[w/2,0,-d/2],c:[-w/2,0,d/2],uv:[u+d,v,w,d]},
   {n:[0,1,0],a:[-w/2,h,d/2],b:[w/2,h,d/2],c:[-w/2,h,-d/2],uv:[u+d+w,v,w,d]}
  ];}
- function build(img){
+ function build(img,slim=false){
   const width=img.naturalWidth||img.width, height=img.naturalHeight||img.height,s=width/64, modern=width===height&&img!==defaultSkin;
   const parts=[];
   function part(name,pivot,w,h,d,u,v,ou,ov,outer,inflate=.25,mirror=false,offset=0){
@@ -100,14 +109,20 @@ const egcAvatar=(()=>{
   }
   part('head',[0,8,0],8,8,8,0,0,32,0,img!==defaultSkin,.5,false,-8);
   part('body',[0,8,0],8,12,4,16,16,16,32,modern);
-  part('rightArm',[-6,9,0],4,12,4,40,16,40,32,modern,.25,false,-1);
-  part('leftArm',[6,9,0],4,12,4,modern?32:40,modern?48:16,48,48,modern,.25,!modern,-1);
+  part('rightArm',[slim?-5.5:-6,9,0],slim?3:4,12,4,40,16,40,32,modern,.25,false,-1);
+  part('leftArm',[slim?5.5:6,9,0],slim?3:4,12,4,modern?32:40,modern?48:16,48,48,modern,.25,!modern,-1);
   part('rightLeg',[-2,20,0],4,12,4,0,16,0,32,modern);
   part('leftLeg',[2,20,0],4,12,4,modern?16:0,modern?48:16,0,48,modern,.25,!modern);
   return parts;
  }
  function visible(){return state.canvas&&state.canvas.isConnected&&state.canvas.getClientRects().length&&state.canvas.getBoundingClientRect().width>0&&!document.hidden;}
- function render(now){
+ const avatarState=state;
+ function preview(canvas,img,slim){
+  const model={canvas,parts:build(img,slim),yaw:.1,pitch:0};
+  render(performance.now(),model)
+ }
+ function render(now,model){
+  const state=model||avatarState;
   const canvas=state.canvas;if(!canvas)return;
   const c=canvas.getContext('2d');c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,canvas.width,canvas.height);c.imageSmoothingEnabled=false;
   const dt=state.snow?now-state.snow.start:Infinity, swing=dt>=0&&dt<390?Math.sin(Math.PI*dt/390):0;
@@ -131,12 +146,13 @@ const egcAvatar=(()=>{
   queue.sort((a,b)=>a.depth-b.depth||Number(a.outer)-Number(b.outer));
   for(const f of queue){const {a,b,d,tex}=f;c.setTransform((b[0]-a[0])/tex.width,(b[1]-a[1])/tex.width,(d[0]-a[0])/tex.height,(d[1]-a[1])/tex.height,a[0],a[1]);c.drawImage(tex,0,0);}
   c.setTransform(1,0,0,1,0,0);
+  if(model)return;
   const arm=state.parts.find(p=>p.name==='rightArm');
   if(!arm)return;
   const hand=project(transform([0,10,0],arm)),rect=canvas.getBoundingClientRect();
   const handScreen={x:rect.left+hand[0]/canvas.width*rect.width,y:rect.top+hand[1]/canvas.height*rect.height};
   if(state.snow&&dt<170){
-   state.snow.origin=handScreen;const img=item('snowball');c.drawImage(readyItem(img)?img:fallbackSnow,hand[0]-scale*1.8,hand[1]-scale*1.8,scale*3.6,scale*3.6);
+   state.snow.origin=handScreen;const img=item('snowball');c.drawImage(readyItem(img)?img:fallbackSnow,hand[0]-scale*3.15,hand[1]-scale*3.15,scale*6.3,scale*6.3);
   }
   if(aiming){
    const x=hand[0],y=hand[1],k=scale, direction=Math.atan2(shot.target.y-handScreen.y,shot.target.x-handScreen.x);
@@ -174,7 +190,7 @@ const egcAvatar=(()=>{
    const node=document.createElement('div');node.className='egcSnowball';node.setAttribute('aria-hidden','true');const sprite=item('snowball');
    if(readyItem(sprite)){const img=new Image();img.src=sprite.src;node.append(img);}else{const c=document.createElement('canvas');c.width=c.height=16;c.getContext('2d').drawImage(fallbackSnow,0,0);node.append(c);}
    document.body.append(node);window.egcArrowSound?.('snow');const start=performance.now(),duration=260;
-   function flight(t){if(!node.isConnected||document.hidden){node.remove();return;}const p=clamp((t-start)/duration,0,1),px=from.x+(x-from.x)*p,py=from.y+(y-from.y)*p-4*32*p*(1-p);node.style.left=px+'px';node.style.top=py+'px';node.style.transform=`translate(-50%,-50%) rotate(${p*240}deg) scale(${1-p*.25})`;if(p<1){requestAnimationFrame(flight);return;}node.remove();window.egcArrowSound?.('snowhit');for(let i=0;i<6;i++){const dust=document.createElement('i');dust.className='egcSnowDust';dust.style.left=x+'px';dust.style.top=y+'px';dust.style.setProperty('--dx',Math.cos(i*Math.PI/3)*24+'px');dust.style.setProperty('--dy',Math.sin(i*Math.PI/3)*24+'px');document.body.append(dust);setTimeout(()=>dust.remove(),300);}}
+   function flight(t){if(!node.isConnected||document.hidden){node.remove();return;}const p=clamp((t-start)/duration,0,1),px=from.x+(x-from.x)*p,py=from.y+(y-from.y)*p-4*32*p*(1-p);node.style.left=px+'px';node.style.top=py+'px';node.style.transform=`translate(-50%,-50%) rotate(${p*240}deg) scale(${1-p*.25})`;if(p<1){requestAnimationFrame(flight);return;}node.remove();window.egcChicken?.snow(x,y);window.egcArrowSound?.('snowhit');for(let i=0;i<6;i++){const dust=document.createElement('i');dust.className='egcSnowDust';dust.style.left=x+'px';dust.style.top=y+'px';dust.style.setProperty('--dx',Math.cos(i*Math.PI/3)*24+'px');dust.style.setProperty('--dy',Math.sin(i*Math.PI/3)*24+'px');document.body.append(dust);setTimeout(()=>dust.remove(),300);}}
    requestAnimationFrame(flight);setTimeout(()=>node.remove(),1000);
   },170);
  }
@@ -210,12 +226,9 @@ const egcAvatar=(()=>{
  function reposition(){for(const i of stuck){const r=i.button.getBoundingClientRect();if(!i.button.isConnected||!r.width||!r.height){clearArrow();return;}place(i.arrow,r.left+r.width*i.fx,r.top+r.height*i.fy,i.a);}}
  window.addEventListener('resize',reposition);window.addEventListener('scroll',reposition,true);
  document.addEventListener('click',e=>{if(e.target.closest('[data-pack],[data-view]'))clearArrow();},true);
- // One cosmetic TNT at a time; no effect on game state or controls.
- let tntBusy=false;
- document.addEventListener('contextmenu',e=>{if(e.target.closest('input,textarea,[contenteditable],select,dialog'))return;e.preventDefault();if(tntBusy||reduced.matches||document.hidden)return;tntBusy=true;window.egcPrimeArrowAudio?.();const node=document.createElement('div');node.className='egcTnt';node.setAttribute('aria-hidden','true');node.textContent='TNT';const texture=item('tnt');if(readyItem(texture)){node.style.backgroundImage='url("'+texture.src+'")';node.style.backgroundSize='100% 100%';node.style.imageRendering='pixelated';node.style.border='none';node.style.boxShadow='none';node.textContent='';}const x=e.clientX,y=e.clientY;const r=visible()?state.canvas.getBoundingClientRect():null,fromX=r?r.left+r.width/2:x,fromY=r?r.top+r.height/2:y-50;document.body.append(node);const start=performance.now();function animate(t){if(document.hidden){node.remove();tntBusy=false;return;}const p=Math.min(1,(t-start)/350);node.style.left=fromX+(x-fromX)*p+'px';node.style.top=fromY+(y-fromY)*p-80*p*(1-p)+'px';if(p<1){requestAnimationFrame(animate);return;}node.classList.add('fuse');window.egcArrowSound?.('fuse');setTimeout(()=>{node.remove();if(!document.hidden){burst(x,y,['#fff4c1','#f9b750','#bc5440','#777'],24);window.egcArrowSound?.('explode');}tntBusy=false;},800);}requestAnimationFrame(animate);},true);
  // Account changes only replace textures; animation state is retained.
- function set(canvas,img){state.canvas=canvas;state.img=img;state.parts=build(img);render(performance.now());wake();}
- return {set,shoot,wake,clearArrow,throwSnow,reloadItems(){items.clear();preload();item('tnt');}};
+ function set(canvas,img){state.canvas=canvas;state.img=img;state.parts=build(img,!!window.egcCurrentSlim);render(performance.now());wake();}
+ return {preview,set,shoot,wake,clearArrow,throwSnow,reloadItems(){items.clear();preload();item('tnt');}};
 })();
 function drawPlayer(canvas,img){egcAvatar.set(canvas,img);}
 function faceCanvas(canvas,img){const c=canvas.getContext('2d');c.imageSmoothingEnabled=false;const s=(img.naturalWidth||img.width)/64;c.clearRect(0,0,32,32);c.drawImage(img,8*s,8*s,8*s,8*s,0,0,32,32);if(img!==defaultSkin)c.drawImage(img,40*s,8*s,8*s,8*s,0,0,32,32)}

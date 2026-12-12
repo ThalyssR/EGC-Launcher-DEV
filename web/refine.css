@@ -1,0 +1,86 @@
+body,body *{user-select:none;-webkit-user-select:none}
+input,textarea,[contenteditable=true]{user-select:text;-webkit-user-select:text}
+body:has(.holdingPig),body:has(.holdingPig) *{cursor:none!important}
+#cornerMob{position:fixed;width:100px;height:92px;z-index:4;pointer-events:none;image-rendering:pixelated}
+#dialog:has(.skinRoom){width:min(860px,92vw);max-width:92vw;max-height:90vh;padding:28px 30px;border:1px solid #3e4741;background:linear-gradient(155deg,#232a27,#191c20 50%);border-radius:20px;overflow:auto}
+.skinRoom h2{margin:0 0 20px;font-size:24px}
+.skinModes,.skinShelf,.lookTools,.worldHeading{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.skinMode{flex:1;position:relative}
+.skinMode button,.skinShelf .fileButton,.lookTools button,.equip{border:0;color:inherit;background:transparent;font:inherit}
+.skinMode button{width:100%;background:#111614;border:1px solid #38413b;border-radius:10px;padding:12px 32px 12px 10px;font-size:14px;font-weight:600}
+.skinMode button[aria-pressed=true]{background:#32462c;color:#c3f497;border-color:#93c46a}
+.skinMode span{position:absolute;right:10px;top:50%;transform:translateY(-50%);font-size:11px;border:1px solid #91a08e;color:#bfd0b7;display:grid;place-items:center;width:17px;height:17px;border-radius:50%}
+.skinMode span:is(:hover,:focus)::after{content:attr(data-help);position:absolute;z-index:3;right:0;top:25px;padding:10px 14px;border:1px solid #435044;background:#101612;color:#e2ecdd;width:min(200px,24vw);font-size:12px;line-height:1.5;box-shadow:0 5px 12px #0005;border-radius:9px}
+.skinMode:first-child span::after{right:-25px!important}
+.skinShelf{margin:25px 0 14px}.skinShelf h3{font-size:15px;margin:0}
+.skinShelf .fileButton{background:#bdec86;color:#182712;border-radius:8px;font-size:13px;font-weight:700}
+.looks{display:grid;grid-template-columns:repeat(auto-fill,minmax(152px,1fr));gap:14px}
+.look{min-width:0;overflow:hidden;border-radius:13px;border:1px solid #374139;background:#151a18}
+.look:has([aria-pressed=true]){border-color:#ace677;box-shadow:inset 0 0 0 1px #ace677}
+.equip{display:grid;width:100%;padding:6px 10px 12px;justify-items:center;background:radial-gradient(ellipse at center,#3a4a3d88,transparent 71%)}
+.equip canvas{width:100%;max-width:180px;aspect-ratio:200/212;image-rendering:pixelated}
+.equip strong{font-size:14px;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.lookTools{border-top:1px solid #354039;min-height:42px;padding:6px 12px;color:#b9c5bd;font-size:12px}
+.lookTools button{padding:4px;display:inline-flex;align-items:center;gap:6px}
+.slimSwitch i{position:relative;width:27px;height:15px;background:#515b55;border-radius:99px}
+.slimSwitch i::before{content:"";position:absolute;left:3px;top:3px;width:9px;height:9px;background:white;border-radius:50%;transition:transform .16s}
+.slimSwitch[aria-checked=true] i{background:#70ac44}.slimSwitch[aria-checked=true] i::before{transform:translateX(12px)}
+.lookTools .eraseSkin:hover,.lookTools .eraseConfirm{color:#ff9a93}
+#skinHint{font-size:13px;color:#bfccbd}
+#survival .landscape{min-height:clamp(144px,25vh,275px);padding:28px 34px}
+#survival .landscape h1{font-size:clamp(32px,3.6vw,50px)}
+#survival .survivalCard{border:none;background:none;padding:0}
+.worldBar{display:flex;gap:16px;align-items:flex-end;padding:13px 16px;background:#1d2621;border:1px solid #374339;border-radius:12px;flex-wrap:wrap}
+.worldBar .survivalFields{flex:1;margin:0;min-width:min(100%,340px);display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:8px}
+.worldBar .survivalFields label{font-size:11px;gap:4px;font-weight:500;margin:0}
+#survival .worldBar select{font-size:13px;padding:7px;height:35px}
+.worldBar .survivalActions{gap:6px;margin:0}
+.worldBar .survivalActions button{height:35px;min-height:35px;font-size:13px;padding:6px 12px}
+.worldBar .survivalActions .primary{min-width:86px}
+.worldBar .iconbutton{width:36px;display:grid;place-items:center;padding:5px!important}
+#survivalInfo{font-size:12px;color:#a2b2a4;margin:9px 2px 20px}
+.worldHeading{margin-bottom:13px}.worldHeading h2{font-size:19px;margin:0}.worldHeading input{width:185px;background:#141a17;padding:8px 10px;border-radius:8px;font-size:13px;border:1px solid #364239;color:inherit}
+#worldCards{grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:14px}
+.worldCard{background:#202622;padding:0 0 13px;gap:5px;overflow:hidden;border-radius:12px;align-content:start;font-size:15px}
+.worldCover{display:block;height:88px;background:linear-gradient(transparent 48%,#0c140e75),var(--cover) center 59%/cover;margin-bottom:6px}
+.worldCard strong,.worldCard small{padding:0 14px;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+.worldCard[aria-pressed=true]{background:#253421;box-shadow:0 0 0 1px #9dcc65}
+.worldCard:hover{transform:translateY(-2px)}
+@media(max-width:760px){.worldBar .survivalFields label:last-child{grid-column:auto}.skinMode button{font-size:12px}.skinModes{gap:5px}}
+
+.egcSnowball{width:40px!important;height:40px!important}
+#cornerMob{width:auto;height:132px;z-index:100000}
+.wardenStage{position:fixed;inset:0;pointer-events:none;z-index:100001}
+#survival .landscape{min-height:clamp(130px,23vh,220px);position:relative;isolation:isolate;background:linear-gradient(96deg,#03151cf5,#061e28ad 45%,#00334525),url(survival-scene.png) center 56%/cover;border-color:#25494c}
+#survival .landscape:before{content:"";position:absolute;inset:0;z-index:-1;background:url(terrain/sculk.png) 0 0/96px;image-rendering:pixelated;opacity:.35;mask-image:linear-gradient(90deg,black,transparent 60%)}
+#survival .landscape small{color:#72eddf}
+#survival .landscape p{color:#c5dddc}
+#survival .worldBar{background:#132326;border-color:#264244}
+#survival .worldBar select{background:#0e1c1e;border-color:#305153}
+#createWorld{display:flex;align-items:center;justify-content:center;gap:10px;min-width:112px;background:#6de1d4;border-color:#3da596;color:#052426;box-shadow:0 3px #247772}
+#createWorld i{width:25px;height:25px;background:url(terrain/sculk_shrieker_top.png) center/100%,url(terrain/sculk_shrieker_can_summon_inner_top.png) 0 0/100% auto,#062230;image-rendering:pixelated;animation:shriekPulse 1.1s steps(8) infinite}
+@keyframes shriekPulse{to{background-position:center,0 -200px,0 0}}
+#worldCards{grid-template-columns:repeat(auto-fill,minmax(188px,1fr));gap:16px;padding:2px}
+#worldCards .worldCard{position:relative;background:#192225;border:1px solid #304144;padding:0 0 14px;overflow:hidden;border-radius:12px}
+#worldCards .worldCard.selected{border-color:#54c6bf;box-shadow:0 0 0 1px #4cb3aa4d}
+.worldCard .worldPlay{width:100%;position:relative;height:112px;overflow:hidden;border:0;background:#102324;padding:0;margin-bottom:7px;border-radius:0}
+.worldPlay .worldCover{position:absolute;inset:0;background-size:cover;background-position:center;height:100%;transition:.22s}
+.worldPlay:hover .worldCover,.worldPlay:focus-visible .worldCover,.worldPlay:is(.running,.loading) .worldCover{filter:blur(4px) brightness(.4);transform:scale(1.08)}
+.worldPlay i{position:absolute;left:50%;top:50%;transform:translate(-42%,-50%);display:none;clip-path:polygon(10% 0,100% 50%,10% 100%);background:white;width:29px;height:32px}
+.worldPlay:is(:hover,:focus-visible,.running,.loading) i{display:block}
+.worldPlay:is(.running,.loading) i{clip-path:polygon(12% 0,50% 38%,88% 0,100% 12%,62% 50%,100% 88%,88% 100%,50% 62%,12% 100%,0 88%,38% 50%,0 12%);width:24px;height:24px;transform:translate(-50%,-50%)}
+.worldPlay.loading i{top:39%}
+.worldPlay small{display:none}
+.worldPlay.loading small{display:block;position:absolute;bottom:14px;left:0;width:100%;color:white;font-size:11px}
+.worldPlay.loading:after{content:"";position:absolute;bottom:0;left:0;height:5px;width:var(--done);background:#65efdc;transition:width .2s}
+.worldPlay.loading.pending:after{width:40%;animation:downloadSweep 1s infinite alternate ease-in-out}
+@keyframes downloadSweep{to{transform:translateX(150%)}}
+.worldCard>strong,.worldCard>small{padding-right:36px;min-width:0}
+.worldCard .pencil{position:absolute;bottom:9px;right:7px;display:grid;place-items:center;width:28px;height:28px;color:#bbcfcd;border:0;background:none;padding:0;box-shadow:none}
+.worldCard .pencil:hover{color:#67f2dc}
+#nameWorld .coverPick{display:grid;place-items:center;min-height:112px;background:linear-gradient(120deg,#113838,#102025);background-size:cover;background-position:center;border:1px dashed #447975;border-radius:10px}
+.coverPick span{padding:8px 15px;border-radius:7px;background:#0b151bc9;color:#d3fffa}
+.worldBtns{display:flex;justify-content:space-between}
+#eraseWorld{color:#ffae9c;background:none;border:0}
+.modList{white-space:pre-wrap;overflow:auto;max-height:200px;padding:12px;background:#15191b;margin:12px 0}
+@media(prefers-reduced-motion:reduce){#createWorld i,.worldPlay.loading.pending:after{animation:none}}

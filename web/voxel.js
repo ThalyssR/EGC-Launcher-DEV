@@ -1,0 +1,64 @@
+'use strict';
+const voxel=(()=>{
+ const cache={};
+ function tex(name){if(!cache[name]){const i=new Image();i.src='terrain/'+name+'.png';cache[name]=i}return cache[name]}
+ function sound(name,gain=1){
+  if(document.hidden||!$('uiSounds')?.checked)return;
+  const a=new Audio('terrain/'+name+'.ogg');a.volume=Math.min(1,gain*Number($('effectsVolume').value)/100);
+  a.play().catch(()=>{})
+ }
+ function node(parent,offset,[rx=0,ry=0,rz=0]=[]){
+  const c=Math.cos,s=Math.sin,A=c(rx),B=s(rx),C=c(ry),D=s(ry),E=c(rz),F=s(rz);
+  return (x,y,z)=>{
+   const a=y*A-z*B,b=y*B+z*A,h=x*C+b*D;
+   return parent(h*E-a*F+offset[0],a*E+h*F+offset[1],b*C-x*D+offset[2])
+  }
+ }
+ function model(ctx,x,y,k,yaw,skin){
+  const faces=[],root=node((a,b,c)=>[x+a*k,y+(b*.974-c*.225)*k,-c*.974-b*.225],[0,0,0],[0,yaw,0]);
+  function box(p,ox,oy,oz,w,h,d,u,v){
+   const pts=[];
+   for(const z of [oz,oz+d])for(const b of [oy,oy+h])for(const a of [ox,ox+w])pts.push(p(a,b,z));
+   function side(order,s,t,l,r,shadow){
+    if(!l||!r)return;
+    const q=order.map(i=>pts[i]),[a,b,,c]=q;
+    const area=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+    if(Math.abs(area)<.01||area<0&&d&&u!==26)return;
+    faces.push({a,b,c,uv:[s,t,l,r],shadow,depth:q.reduce((sum,t)=>sum+t[2],0)/4})
+   }
+   side([0,1,3,2],u+d,v+d,w,h,1);
+   if(!d)return;
+   side([5,4,6,7],u+2*d+w,v+d,w,h,.82);
+   side([4,0,2,6],u,v+d,d,h,.83);
+   side([1,5,7,3],u+d+w,v+d,d,h,.76);
+   side([4,5,1,0],u+d,v,w,d,1.08);
+   side([2,3,7,6],u+d+w,v,w,d,.65)
+  }
+  function draw(hurt=false){
+   if(!skin.naturalWidth&&!skin.width)return;
+   ctx.save();ctx.imageSmoothingEnabled=false;
+   for(const {a,b,c,uv,shadow} of faces.sort((a,b)=>a.depth-b.depth)){
+    ctx.save();ctx.transform(b[0]-a[0],b[1]-a[1],c[0]-a[0],c[1]-a[1],a[0],a[1]);
+    ctx.drawImage(skin,...uv,0,0,1,1);
+    if(hurt||shadow<1){
+     ctx.fillStyle=hurt?'rgba(255,38,16,.52)':'rgba(11,20,33,'+(1-shadow)+')';
+     ctx.fillRect(0,0,1,1)
+    }
+    ctx.restore()
+   }
+   ctx.restore()
+  }
+  return {box,root,draw}
+ }
+ function smoke(g,x,y,t){
+  if(t<0||t>=1)return;
+  g.save();g.globalAlpha=1-t;
+  for(let i=0;i<18;i++){
+   const r=3+t*(6+i%4),a=i*2.4;
+   g.fillStyle=i%3?'#e6efec':'#b7c3c2';
+   g.fillRect(x+Math.sin(a)*(10+t*34)-r/2,y-t*(24+i*2)+Math.cos(a)*16-r/2,r,r)
+  }
+  g.restore()
+ }
+ return {model,node,tex,sound,smoke}
+})();

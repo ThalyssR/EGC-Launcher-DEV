@@ -1,0 +1,22 @@
+html,body,body *{cursor:var(--egc-pointer,auto)!important}
+input:not([type=file]):not([type=range]):not([type=checkbox]),textarea{cursor:text!important}
+.sidebar nav{display:flex;flex-direction:column;align-items:center;gap:5px;flex-shrink:0}
+#terrainToggle{position:absolute;bottom:22px;left:26px;z-index:4;min-height:34px;border:1px solid #454c42;border-radius:7px;background:#232822;color:#e1eacb;padding:5px 13px}
+#terrainToggle[aria-pressed=true]{border-color:#9bad79}
+.tntStage{position:fixed;inset:0;pointer-events:none;z-index:99999}
+body:has(#instance:not([hidden])){background:radial-gradient(ellipse at 38% 20%,#25352b,#151d19 64%,#101613)}
+#instance .profile,#instance .noteShelf{background:linear-gradient(145deg,#232f27,#191f1b);border-color:#3a483b}
+#instance .noteShelf{position:relative}
+#cornerMob{pointer-events:none;width:54px;height:46px;image-rendering:pixelated;position:absolute;left:clamp(195px,48%,520px);top:-26px}
+.adventure .landscape{min-height:clamp(165px,28vh,340px);padding:clamp(22px,4vw,54px);border-radius:16px;border:1px solid #425441;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-end;background:linear-gradient(90deg,#101d16eb,#15211966 52%,transparent),url(survival-scene.png) center 55%/cover}
+.landscape small{color:#cbf099;font-size:11px;font-weight:750;letter-spacing:.16em}.adventure .landscape h1{margin:8px 0 5px;font-size:clamp(30px,4vw,58px);line-height:1.06}.landscape p{margin:0;color:#e1e8dc}
+.survivalCard,#journeyStats article,.achievement{border:1px solid #394a3b;background:#1c261f;border-radius:12px}
+.survivalCard{margin-top:16px;padding:clamp(16px,2.5vw,32px)}.survivalFields,#journeyStats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.adventure label{display:grid;gap:7px;color:#cbd7c7;font-weight:600;font-size:13px}.adventure select{min-width:0;width:100%;color:#edf4e8;background:#131c16;border:1px solid #455541;border-radius:7px;padding:9px}
+.survivalActions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:14px 0 20px}.survivalActions .primary{min-width:125px}#survivalInfo{min-height:1.4em;color:#c2d1bf}
+#journeyStats{margin:16px 0 24px}#journeyStats article{padding:20px}#journeyStats b{display:block;font-size:clamp(20px,3vw,34px)}.adventure article small{display:block;color:#c2cebc}.achievement{display:flex;gap:14px;align-items:center;padding:14px;margin:8px 0}.achievement div{flex:1}.achievement i{width:34px;color:#a6bb93}.achievement progress{display:block;width:100%;height:5px;margin-top:8px;accent-color:#b0e16b}.achievement b{font-size:12px}.unlocked{border-color:#7a955b}
+.wardrobe{display:flex;overflow-x:auto;gap:8px;padding:6px 1px 15px}.wardrobe button{width:102px;flex:none;display:grid;justify-items:center;gap:8px;padding:12px 6px;border:1px solid #465344;background:#202822;border-radius:8px;color:inherit}.wardrobe [aria-pressed=true]{border-color:#bded81;background:#30432c}.wardrobe canvas{width:46px;height:46px;image-rendering:pixelated}.wardrobe span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fileButton{position:relative;display:inline-flex;overflow:hidden;padding:9px 14px}.fileButton input{position:absolute;inset:0;opacity:0;width:100%;height:100%}
+@media(max-width:760px){.survivalFields{grid-template-columns:1fr 1fr}.survivalFields label:last-child{grid-column:1/-1}#journeyStats{gap:5px}#journeyStats article{padding:10px}}
+
+#worldCards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;color:#b6c8ae}
+.worldCard{text-align:left;display:grid;gap:5px;border:1px solid #405140;background:#202e24;padding:14px;border-radius:9px;min-width:0;color:inherit}.worldCard img{width:37px;height:37px;margin-bottom:6px}.worldCard strong{color:#edf4e9;overflow-wrap:anywhere}.worldCard[aria-pressed=true]{border-color:#b9e783;background:#30402d}.worldCard small{color:#bdcab6}
