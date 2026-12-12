@@ -292,6 +292,9 @@ def ensure_runtime(mc, runtime_dir, minecraft, loader, callbacks, repair=False):
         p=Path(java)
         if p.name.lower()=='javaw.exe' and p.with_name('java.exe').is_file():
             java=str(p.with_name('java.exe'))
+    if not (isinstance(java,(str,Path)) and Path(java).is_file()) and (runtime_dir/'runtime').is_dir():
+        found=next((runtime_dir/'runtime').rglob('java.exe' if os.name=='nt' else 'java'),None)
+        if found: java=str(found)
     from minecraft_launcher_lib.mod_loader import get_mod_loader
     kwargs={'loader_version':loader[1],'callback':callbacks}
     if isinstance(java,(str,Path)) and Path(java).is_file():
