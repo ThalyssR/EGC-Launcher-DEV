@@ -2,7 +2,7 @@
 window.egcChicken=(()=>{
  const canvas=$('cornerMob'),shelf=document.querySelector('.noteShelf'),g=canvas.getContext('2d');
  document.body.append(canvas);
- const {model,node,tex,sound,smoke}=voxel;
+ const {tex,sound,smoke}=voxel;
  const skin=tex('chicken_temperate'),egg=tex('egg'),meat=tex('raw_chicken'),feather=tex('feather'),heart=tex('heart'),anger=tex('angry');
  const reduce=matchMedia('(prefers-reduced-motion: reduce)');
  let last=0,until=Date.now()+600000,chat=0,nextChat=0,spoken=0,angry=false,eggAt=-Infinity,eggX=0;
@@ -62,22 +62,7 @@ window.egcChicken=(()=>{
   b.yaw+=(target-b.yaw)*Math.min(1,dt*7);
   const step=moving?Math.sin(b.stride):0,damage=b.panic-t>2080,peck=!moving&&!pair&&b.peck&&t>b.peck&&t-b.peck<1120?Math.pow(Math.max(0,Math.sin((t-b.peck)*Math.PI/560)),3):0;
   const k=3.58*Math.min(1,.59+(t-b.born)/120000);
-  const m=model(g,b.x,110-Math.abs(step)*1.6-(damage?5:0),k,b.yaw,skin);
-  const root=node(m.root,[0,0,0],[0,0,damage?-.24:0]);
-  for(const sign of [-1,1]){
-   const foot=node(root,[sign===1?1:-2,-5,1],[step*sign*.59,0,0]);
-   m.box(foot,-1,0,-3,3,5,3,26,0)
-  }
-  const body=node(root,[0,-8,0],[.63*peck,0,0]);
-  m.box(node(body,[0,0,0],[Math.PI/2,0,0]),-3,-4,-3,6,8,6,0,9);
-  for(const sign of [-1,1]){
-   const wing=node(body,[sign*3,-3,0],[0,0,-sign*(panic?.4+step*.38:.07)]);
-   m.box(wing,sign===1?0:-1,0,-3,1,4,6,24,13)
-  }
-  const head=node(body,[0,-1+2.7*peck+step*.28,-4-peck],[peck*1.35+(pair?Math.sin(t*.012)*.14:0),Math.sin(t*.003)*.16,0]);
-  m.box(head,-2,-6,-2,4,6,3,0,0);
-  m.box(head,-2,-4,-4,4,2,2,14,0);
-  m.box(head,-1,-2,-3,2,2,2,14,4);m.draw(damage)
+  voxel.chicken(g,skin,b.x,110,k,b.yaw,step,panic?.4+step*.38:.07,peck,pair?Math.sin(t*.012)*.14:0,Math.sin(t*.003)*.16,damage)
  }
  function frame(t){
   requestAnimationFrame(frame);if(t-last<32)return;

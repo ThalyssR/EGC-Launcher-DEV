@@ -38,4 +38,4 @@ class Test024(unittest.TestCase):
                 while a.worker_active and time.monotonic()<deadline:time.sleep(.01)
                 self.assertFalse(a.worker_active);self.assertEqual(a.job['phase'],'idle')
                 verify.assert_called_once_with('valid-test-token',ms['uuid']);launch.assert_called_once()
-                self.assertIn('account-ready',(root/'launch-timing.log').read_text())
+                self.assertIn('account-ready',(root/'launch-timing.log').read_text(encoding='utf-8-sig'))

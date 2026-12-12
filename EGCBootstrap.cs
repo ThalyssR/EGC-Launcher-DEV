@@ -11,6 +11,8 @@ internal static class Bootstrap {
   [STAThread] static void Main(string[] args){
     try {
       string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"EGCLauncher-Binaries",Edition);
+      string data=Environment.GetEnvironmentVariable("EGC_DATA");
+      if(!String.IsNullOrEmpty(data))root=Path.Combine(Path.GetFullPath(data),"Binaries",Edition);
       Directory.CreateDirectory(root);
       using(Stream payload=Assembly.GetExecutingAssembly().GetManifestResourceStream("EGCPayload")){
         if(payload==null)throw new InvalidDataException("Pacote interno ausente.");
@@ -20,7 +22,7 @@ internal static class Bootstrap {
           bool owned=false; try {
             try {owned=gate.WaitOne(TimeSpan.FromMinutes(3));}catch(AbandonedMutexException){owned=true;}
             if(!owned)throw new IOException("Outra instalação está em andamento.");
-            if(!File.Exists(marker)||!File.Exists(Path.Combine(final,"python","pythonw.exe"))||!File.Exists(Path.Combine(final,"python","python312.dll"))||!File.Exists(Path.Combine(final,"python","Lib","site-packages","minecraft_launcher_lib","__init__.py"))||!File.Exists(Path.Combine(final,"native","Microsoft.Web.WebView2.Core.dll"))||!File.Exists(Path.Combine(final,"native","Microsoft.Web.WebView2.WinForms.dll"))||!File.Exists(Path.Combine(final,"native","WebView2Loader.dll"))||!File.Exists(Path.Combine(final,"launcher.pyw"))||!File.Exists(Path.Combine(final,"native","EGC Launcher.exe"))){
+            if(!File.Exists(marker)||!File.Exists(Path.Combine(final,"python","pythonw.exe"))||!File.Exists(Path.Combine(final,"launcher.pyw"))||!File.Exists(Path.Combine(final,"native","EGC Launcher.exe"))){
               string temp=Path.Combine(root,"stage-"+Guid.NewGuid().ToString("N")); Directory.CreateDirectory(temp);
               try {
                 string prefix=Path.GetFullPath(temp)+Path.DirectorySeparatorChar;
@@ -40,6 +42,14 @@ internal static class Bootstrap {
           }finally{if(owned)gate.ReleaseMutex();}
         }
         var run=new ProcessStartInfo(Path.Combine(final,"python","pythonw.exe"),"\""+Path.Combine(final,"launcher.pyw")+"\""+(Array.IndexOf(args,"--startup")>=0?" --startup":""));
+        string installFile=Path.Combine(root,"installation.id");
+        using(var gate=new Mutex(false,"Local\\EGC-InstallId-"+Edition)){
+          bool owned=false; try{try{owned=gate.WaitOne(15000);}catch(AbandonedMutexException){owned=true;}
+            if(!owned)throw new IOException("Instalação ocupada.");
+            if(!File.Exists(installFile))File.WriteAllText(installFile,Guid.NewGuid().ToString("N"));
+            run.EnvironmentVariables["EGC_INSTALL_ID"]=File.ReadAllText(installFile).Trim();
+          }finally{if(owned)gate.ReleaseMutex();}
+        }
         run.WorkingDirectory=final;run.UseShellExecute=false; Process.Start(run);
       }
     }catch(Exception e){MessageBox.Show(e.Message,"EGC Launcher",MessageBoxButtons.OK,MessageBoxIcon.Error);}

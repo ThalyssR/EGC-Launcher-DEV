@@ -25,7 +25,7 @@ class Test016(unittest.TestCase):
    with patch.object(desktop,'DATA',root),patch.object(desktop,'pack',side_effect=lambda p:p),patch.object(desktop,'protect',side_effect=lambda b,*args:b),patch.object(desktop.memory,'effective',return_value=4),patch.object(game,'engine',return_value=mc),patch.object(game,'install',return_value=(root,'1.21.1',False)),patch.object(game,'verify_entitlement') as verify,patch.object(game,'launch',return_value=proc) as launch,patch.object(desktop.voicebridge,'apply_devices'),patch.object(desktop.lifecycle,'bind_game',return_value=None):
     a.start('pack');deadline=time.monotonic()+3
     while a.worker_active and time.monotonic()<deadline:time.sleep(.01)
-    self.assertFalse(a.worker_active);self.assertEqual(a.job['phase'],'idle');verify.assert_called_once_with('valid-test-token',ms['uuid']);launch.assert_called_once_with(item,root,'1.21.1',ms,'valid-test-token',4,slot=1)
+    self.assertFalse(a.worker_active);self.assertEqual(a.job['phase'],'idle');verify.assert_called_once_with('valid-test-token',ms['uuid']);launch.assert_called_once_with(item,root,'1.21.1',{**ms,'egcPort':desktop.PORT},'valid-test-token',4,slot=1)
  def test_cancel(self):
   a=desktop.Desktop.__new__(desktop.Desktop);a.lock=threading.RLock();a.cancel_event=threading.Event();a.job={'phase':'install'};a.process=None
   a.cancel();self.assertTrue(a.cancel_event.is_set());self.assertTrue(a.job['canceling'])
@@ -39,7 +39,7 @@ class Test016(unittest.TestCase):
    def fake_download(url,dest,*args):dest.write_bytes(archive.read_bytes())
    with patch.object(game,'DATA',root),patch.object(game,'engine',return_value=Mock()),patch.object(game,'download',side_effect=fake_download),patch.object(game,'ensure_runtime',return_value='1.21.1'):
     dest,version,changed=game.install(item,lambda *a:None,repair=True)
-   self.assertTrue(changed);self.assertEqual((dest/'mods/example.jar').read_bytes(),b'new');self.assertEqual((dest/'saves/world/level.dat').read_bytes(),b'world');self.assertEqual((dest/'options.txt').read_text(),'my opts')
+   self.assertTrue(changed);self.assertEqual((dest/'mods/example.jar').read_bytes(),b'new');self.assertEqual((dest/'saves/world/level.dat').read_bytes(),b'world');self.assertEqual((dest/'options.txt').read_text(encoding='utf-8-sig'),'my opts')
  def test_guest_cannot_directly_bypass_entitlement(self):
   with patch.object(game,'engine',return_value=Mock()):
    with self.assertRaises(PermissionError):game.launch({},Path('.'),'x',{'mode':'guest','name':'Local'},'0',4)

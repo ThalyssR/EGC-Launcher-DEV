@@ -1,4 +1,49 @@
 'use strict';
+async function readSkinPng(file){
+ if(file.size>8*1024*1024)throw Error('O arquivo passa de 8 MB. Exporte uma textura PNG menor.');
+ const header=new Uint8Array(await file.slice(0,26).arrayBuffer());
+ if(header.length<26||header.slice(0,8).join()!=='137,80,78,71,13,10,26,10'||String.fromCharCode(...header.slice(12,16))!=='IHDR'){
+  const type=String.fromCharCode(...header.slice(8,12))==='WEBP'?'WebP':header[0]===255&&header[1]===216?'JPEG':'outro formato';
+  throw Error('O arquivo contém '+type+'. Exporte a textura como PNG. Mudar o nome do arquivo não converte a imagem.')
+ }
+ const dim=new DataView(header.buffer),w=dim.getUint32(16),h=dim.getUint32(20),legacy=w===2*h;
+ if(w<64||w>4096||(!legacy&&w!==h))
+  throw Error('PNG de '+w+' × '+h+' px. Use a textura aberta da skin em 64 × 64, 64 × 32 ou uma ampliação com a mesma proporção. Uma foto do personagem não serve.');
+ // Use pixel dimensions, independent of the filename, DPI, or viewer's zoom.
+ const blob=file.slice(0,file.size,'image/png');
+ let img;
+ try{img=await createImageBitmap(blob,{imageOrientation:'from-image',colorSpaceConversion:'none'})}
+ catch{throw Error('Não foi possível decodificar o PNG. Exporte a textura novamente.')}
+ try{
+  const canvas=document.createElement('canvas');canvas.width=canvas.height=64;
+  const g=canvas.getContext('2d',{willReadFrequently:true});g.imageSmoothingEnabled=false;
+  g.drawImage(img,0,0,64,legacy?32:64);
+  const pixels=g.getImageData(0,0,64,64);
+  function transparent(x,y,w,h){
+   for(let j=y;j<y+h;j++)for(let i=x;i<x+w;i++)if(pixels.data[(j*64+i)*4+3])return false;
+   return true
+  }
+  if(transparent(0,0,64,64))throw Error('O PNG está completamente transparente.');
+  if(legacy){
+   // Mirror each face separately. Left and right faces exchange places.
+   for(const [sx,dx] of [[0,16],[40,32]]){
+    const flip=(src,dest,y,h)=>{
+     for(let j=0;j<h;j++)for(let i=0;i<4;i++){
+      const a=((16+y+j)*64+sx+src+i)*4,b=((48+y+j)*64+dx+dest+3-i)*4;
+      pixels.data.set(pixels.data.subarray(a,a+4),b)
+     }
+    };
+    flip(4,4,0,4);flip(8,8,0,4);
+    flip(8,0,4,12);flip(4,4,4,12);flip(0,8,4,12);flip(12,12,4,12)
+   }
+   g.putImageData(pixels,0,0)
+  }
+  const slim=!legacy&&transparent(54,20,2,12)&&transparent(46,52,2,12)
+   &&!transparent(44,20,3,12)&&!transparent(36,52,3,12);
+  return {skin:canvas.toDataURL('image/png'),slim}
+ }finally{img.close()}
+}
+
 async function openSkinInventory(){
  const data=await api('skin-inventory');
  const modes=[
@@ -7,7 +52,7 @@ async function openSkinInventory(){
   ['microsoft','Microsoft','Usa a skin da sua conta Minecraft. Você continua vendo as skins EGC dos amigos.']
  ];
  const buttons=modes.map(([id,label,hint])=>'<div class="skinMode"><button data-mode="'+id+'" aria-pressed="'+(data.mode===id)+'">'+label+'</button><span tabindex="0" aria-label="'+hint+'" data-help="'+hint+'">?</span></div>').join('');
- dialog('<div class="skinRoom"><h2>Inventário de skins</h2><div class="skinModes">'+buttons+'</div><div class="skinShelf"><h3>Minhas skins</h3><label class="fileButton">+ Importar PNG<input type="file" accept="image/png,.png" id="addPng"></label></div><div class="looks"></div><p role="status" id="skinHint"></p></div>');
+ dialog('<div class="skinRoom"><h2>Inventário de skins</h2><div class="skinModes">'+buttons+'</div><div class="skinShelf"><h3>Minhas skins</h3><label class="fileButton">+ Importar PNG<input type="file" accept="image/png,.png" id="addPng"></label></div><p role="status" id="skinHint"></p><div class="looks"></div></div>');
  const room=document.querySelector('.skinRoom'),grid=room.querySelector('.looks');
  let busy=false;
  async function change(values){
@@ -47,15 +92,27 @@ async function openSkinInventory(){
   }
  }
  $('skinHint').textContent=data.mode!=='microsoft'&&!data.active?(data.items.length?'Escolha uma skin para vestir.':'Importe um PNG para vestir sua primeira skin EGC.'):'';
+ const hint=$('skinHint');
+ if(data.pending){
+  hint.textContent='Salva neste PC. Aguardando sincronização com o Hub EGC.';
+  const poll=async()=>{
+   if(!room.isConnected||!$('dialog').open||!hint.textContent.startsWith('Salva neste PC'))return;
+   try{
+    if(!(await api('skin-inventory')).pending){hint.textContent='Skin sincronizada com o Hub EGC.';return}
+   }catch{}
+   setTimeout(poll,5000)
+  };
+  setTimeout(poll,5000)
+ }
  $('addPng').onchange=action(async e=>{
-  const file=e.target.files[0];if(!file)return;
-  if(file.size>1048576||new Uint8Array(await file.slice(0,8).arrayBuffer()).join()!=='137,80,78,71,13,10,26,10')throw Error('Escolha um PNG de até 1 MB.');
-  const img=await createImageBitmap(file);
+  const input=e.target,file=input.files[0];if(!file||busy)return;
+  input.value='';input.disabled=true;hint.textContent='Lendo a textura…';
   try{
-   if(img.width<64||img.width>1024||img.width%64||![img.width,img.width/2].includes(img.height))throw Error('Use o formato de skin Minecraft.');
-   const c=document.createElement('canvas');c.width=64;c.height=img.height===img.width?64:32;
-   const g=c.getContext('2d');g.imageSmoothingEnabled=false;g.drawImage(img,0,0,c.width,c.height);
-   await change({skin:c.toDataURL('image/png'),name:file.name.replace(/\.png$/i,''),mode:data.mode==='friends'?'friends':'egc'})
-  }finally{img.close()}
+   const imported=await readSkinPng(file);
+   if(!room.isConnected||!$('dialog').open)return;
+   const owned=data.items.find(item=>item.skin===imported.skin);
+   await change({skin:imported.skin,slim:owned?!!owned.slim:imported.slim,name:file.name.replace(/\.png$/i,''),mode:data.mode==='friends'?'friends':'egc'})
+  }catch(error){hint.textContent=error.message||'Falha ao importar o PNG.'}
+  finally{input.disabled=false}
  })
 }

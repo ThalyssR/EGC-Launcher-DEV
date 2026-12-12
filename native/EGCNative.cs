@@ -3,8 +3,6 @@ using System.IO;
 using System.Drawing;
 using System.Windows.Forms;
 using System.Diagnostics;
-using System.Threading.Tasks;
-using System.Text;
 using System.Collections.Generic;
 using System.Web.Script.Serialization;
 using Microsoft.Web.WebView2.WinForms;
@@ -14,52 +12,18 @@ using Microsoft.Web.WebView2.Core;
 internal sealed class EGCWindow : Form {
     readonly string root, slot; readonly int parent; readonly WebView2 view = new WebView2();
     readonly Timer timer = new Timer(); readonly NotifyIcon tray = new NotifyIcon(); readonly ContextMenuStrip menu = new ContextMenuStrip(); readonly JavaScriptSerializer json = new JavaScriptSerializer();
-    bool shutdown, initiallyHidden, loaded, resizing; string currentPreset="large";
+    bool shutdown, initiallyHidden, loaded, resizing; string currentPreset="normal";
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool ReleaseCapture();
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h,int msg,IntPtr w,IntPtr l);
     Uri origin;
-    static bool WebViewAvailable() {
-        try { return !String.IsNullOrWhiteSpace(CoreWebView2Environment.GetAvailableBrowserVersionString()); }
-        catch (WebView2RuntimeNotFoundException) { return false; }
-    }
-    static void PrepareWebView() {
-        using(var gate=new System.Threading.Mutex(false,"Local\\EGC-WebView2-Setup")) {
-            bool owned=false;
-            try {
-                try { owned=gate.WaitOne(TimeSpan.FromMinutes(6)); }
-                catch(System.Threading.AbandonedMutexException) { owned=true; }
-                if(!owned)throw new IOException("Outra instalação do WebView2 está em andamento.");
-                if(WebViewAvailable())return;
-                string script=@"$ErrorActionPreference='Stop'
-[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
-$dir=Join-Path ([IO.Path]::GetTempPath()) ('egc-webview-'+[Guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Path $dir | Out-Null
-try {
-  $file=Join-Path $dir 'MicrosoftEdgeWebview2Setup.exe'
-  Invoke-WebRequest -UseBasicParsing -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $file -TimeoutSec 60
-  $sig=Get-AuthenticodeSignature -LiteralPath $file
-  if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch '(^|,\s*)O=Microsoft Corporation(,|$)') { throw 'Assinatura Microsoft inválida' }
-  $proc=Start-Process -FilePath $file -ArgumentList '/silent','/install' -PassThru
-  if(!$proc.WaitForExit(300000)) { throw 'Tempo limite do instalador' }
-  if($proc.ExitCode -ne 0) { throw ('Instalador WebView2: '+$proc.ExitCode) }
-} finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
-";
-                string ps=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),@"System32\WindowsPowerShell\v1.0\powershell.exe");
-                var info=new ProcessStartInfo(ps,"-NoProfile -NonInteractive -EncodedCommand "+Convert.ToBase64String(Encoding.Unicode.GetBytes(script))){UseShellExecute=false,CreateNoWindow=true};
-                using(var proc=Process.Start(info)) {
-                    if(!proc.WaitForExit(360000))throw new IOException("Tempo limite ao preparar WebView2.");
-                    if(proc.ExitCode!=0)throw new IOException("Não foi possível instalar o WebView2 oficial. Confira a internet ou as políticas do Windows.");
-                }
-                if(!WebViewAvailable())throw new IOException("WebView2 ainda indisponível. Reinicie o launcher.");
-            } finally { if(owned)gate.ReleaseMutex(); }
-        }
-    }
     EGCWindow(string[] a) {
         root = Path.GetFullPath(a[0]); slot = a[1]; parent = int.Parse(a[2]); initiallyHidden = a[3]=="hidden";
         if(initiallyHidden)Opacity=0;
         Text = "EGC Launcher DEV · ElGatoCarioca ["+slot+"-"+parent+"]";
-        StartPosition=FormStartPosition.CenterScreen; FormBorderStyle=FormBorderStyle.FixedDialog; SizeGripStyle=SizeGripStyle.Hide; MaximizeBox=false; MinimizeBox=true; AutoScaleMode=AutoScaleMode.None;
+        StartPosition=FormStartPosition.CenterScreen; FormBorderStyle=FormBorderStyle.None; SizeGripStyle=SizeGripStyle.Hide; MaximizeBox=false; MinimizeBox=true; AutoScaleMode=AutoScaleMode.None;
         BackColor=Color.FromArgb(16,19,18); view.Dock=DockStyle.Fill; Controls.Add(view);
         try { Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
-        string preset="large"; try { preset=json.Deserialize<string>(File.ReadAllText(Path.Combine(Directory.GetParent(root).FullName,"window-preset.json"))); } catch { }
+        string preset="normal"; try { preset=json.Deserialize<string>(File.ReadAllText(Path.Combine(Directory.GetParent(root).FullName,"window-preset.json"))); } catch { }
         ResizePreset(preset);
         tray.Icon=Icon??SystemIcons.Application; tray.Text="EGC Launcher DEV"; tray.Visible=true;
         menu.BackColor=Color.FromArgb(28,39,30);menu.ForeColor=Color.FromArgb(218,241,201);menu.ShowImageMargin=false;menu.Padding=new Padding(6);
@@ -75,12 +39,6 @@ try {
                 var registry = Read(Path.Combine(root,slot+".json"));
                 origin = new Uri(Convert.ToString(registry["url"]));
                 if(origin.Scheme!="http" || origin.Host!="127.0.0.1") throw new InvalidOperationException("Origem inválida.");
-                if(!WebViewAvailable()) {
-                    if(MessageBox.Show("O EGC precisa do Microsoft WebView2 para abrir. Instalar automaticamente o componente oficial?","EGC Launcher",MessageBoxButtons.YesNo,MessageBoxIcon.Information)!=DialogResult.Yes) { shutdown=true; Close(); return; }
-                    Text="EGC Launcher · Preparando WebView2...";
-                    await Task.Run((Action)PrepareWebView);
-                    Text="EGC Launcher DEV · ElGatoCarioca ["+slot+"-"+parent+"]";
-                }
                 var env=await CoreWebView2Environment.CreateAsync(null,Path.Combine(Directory.GetParent(root).FullName,"WebView-"+slot),new CoreWebView2EnvironmentOptions("--disable-background-timer-throttling --disable-renderer-backgrounding"));
                 await view.EnsureCoreWebView2Async(env);
                 var core=view.CoreWebView2;
@@ -93,6 +51,13 @@ try {
                 core.NewWindowRequested+=(sender,e)=>{e.Handled=true;Uri u;if(Uri.TryCreate(e.Uri,UriKind.Absolute,out u)&&u.Scheme=="https"&&String.IsNullOrEmpty(u.UserInfo))try{Process.Start(new ProcessStartInfo(u.AbsoluteUri){UseShellExecute=true});}catch{}};
                 core.PermissionRequested+=(sender,e)=>{Uri u;if(!Uri.TryCreate(e.Uri,UriKind.Absolute,out u)||u.Scheme!=origin.Scheme||u.Host!=origin.Host||u.Port!=origin.Port){e.State=CoreWebView2PermissionState.Deny;return;}if(e.PermissionKind==CoreWebView2PermissionKind.Microphone){e.State=MessageBox.Show(this,"Permitir que o EGC acesse seu microfone para detectar dispositivos ou conversar na party?","Permissão de áudio",MessageBoxButtons.YesNo,MessageBoxIcon.Question)==DialogResult.Yes?CoreWebView2PermissionState.Allow:CoreWebView2PermissionState.Deny;}};
                 await core.AddScriptToExecuteOnDocumentCreatedAsync("window.egcNativePermissions=true;");
+                core.WebMessageReceived+=(sender,e)=>{
+                    Uri source;if(!Uri.TryCreate(e.Source,UriKind.Absolute,out source)||source.GetLeftPart(UriPartial.Authority)!=origin.GetLeftPart(UriPartial.Authority))return;
+                    string msg=e.WebMessageAsJson;
+                    if(msg=="\"window-min\"")WindowState=FormWindowState.Minimized;
+                    if(msg=="\"window-close\"")Close();
+                    if(msg=="\"window-drag\""){ReleaseCapture();SendMessage(Handle,0xA1,(IntPtr)2,IntPtr.Zero);}
+                };
                 core.Navigate(origin.AbsoluteUri); loaded=true; if(initiallyHidden)Hide(); Opacity=1;
             } catch(Exception e) { MessageBox.Show("Falha ao abrir WebView2: "+e.Message,"EGC Launcher"); shutdown=true; Close(); }
         };
@@ -114,7 +79,7 @@ try {
         MinimumSize=System.Drawing.Size.Empty; MaximumSize=System.Drawing.Size.Empty; Size=new Size((int)(w*scale),(int)(h*scale)); MinimumSize=Size; MaximumSize=Size; if(Left<area.Left||Top<area.Top||Right>area.Right||Bottom>area.Bottom)Location=new Point(area.Left+(area.Width-Width)/2,area.Top+(area.Height-Height)/2);
         }finally{resizing=false;}
     }
-    void ShowLauncher(){initiallyHidden=false;Show();WindowState=FormWindowState.Normal;Activate();BringToFront();}
+    void ShowLauncher(){bool restored=!Visible||WindowState==FormWindowState.Minimized;initiallyHidden=false;Show();WindowState=FormWindowState.Normal;Activate();BringToFront();if(restored&&view.CoreWebView2!=null)view.CoreWebView2.ExecuteScriptAsync("window.egcRestored?.()");}
     sealed class EGCColors:ProfessionalColorTable{
        public override Color ToolStripDropDownBackground{get{return Color.FromArgb(28,39,30);}}
        public override Color MenuItemSelected{get{return Color.FromArgb(64,91,51);}}
@@ -128,7 +93,7 @@ try {
         if(File.Exists(gamePath)&&!File.Exists(readyPath))try{
             var game=Read(gamePath);
             if(Convert.ToInt32(game["pid"])==parent)using(var gp=Process.GetProcessById(Convert.ToInt32(game["gamePid"]))){
-                if(!gp.HasExited && gp.MainWindowHandle!=IntPtr.Zero){
+                if(!gp.HasExited && gp.MainWindowHandle!=IntPtr.Zero && (!game.ContainsKey("hideAfter") || DateTime.UtcNow >= new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc).AddSeconds(Convert.ToDouble(game["hideAfter"])))){
                     Hide();
                     File.WriteAllText(readyPath,"{}");
                 }

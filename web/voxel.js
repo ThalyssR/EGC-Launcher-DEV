@@ -2,10 +2,20 @@
 const voxel=(()=>{
  const cache={};
  function tex(name){if(!cache[name]){const i=new Image();i.src='terrain/'+name+'.png';cache[name]=i}return cache[name]}
- function sound(name,gain=1){
-  if(document.hidden||!$('uiSounds')?.checked)return;
-  const a=new Audio('terrain/'+name+'.ogg');a.volume=Math.min(1,gain*Number($('effectsVolume').value)/100);
-  a.play().catch(()=>{})
+ function sound(name,gain=1,seconds=0){
+  if(document.hidden||!$('uiSounds')?.checked||!Number($('effectsVolume').value))return;
+  const audio=new Audio('terrain/'+name+'.ogg');
+  let timer;
+  const stop=()=>{clearInterval(timer);audio.pause()};
+  function volume(){
+   const t=audio.currentTime;
+   if(document.hidden||!$('uiSounds').checked||(seconds&&t>=seconds)){stop();return}
+   const tail=seconds?Math.min(1,(seconds-t)/.16):1;
+   audio.volume=Math.min(1,gain*Number($('effectsVolume').value)/100)*Math.min(1,.12+t/.055)*tail
+  }
+  audio.onended=audio.onerror=()=>clearInterval(timer);
+  volume();timer=setInterval(volume,20);audio.play().catch(stop);
+  return stop
  }
  function node(parent,offset,[rx=0,ry=0,rz=0]=[]){
   const c=Math.cos,s=Math.sin,A=c(rx),B=s(rx),C=c(ry),D=s(ry),E=c(rz),F=s(rz);
@@ -60,5 +70,23 @@ const voxel=(()=>{
   }
   g.restore()
  }
- return {model,node,tex,sound,smoke}
+ function chicken(g,skin,x,y,k,yaw,step,wingAngle,peck=0,nod=0,look=0,damage=false){
+  const m=model(g,x,y-Math.abs(step)*1.6-(damage?5:0),k,yaw,skin);
+  const root=node(m.root,[0,0,0],[0,0,damage?-.24:0]);
+  for(const sign of [-1,1]){
+   const foot=node(root,[sign===1?1:-2,-5,1],[step*sign*.59,0,0]);
+   m.box(foot,-1,0,-3,3,5,3,26,0)
+  }
+  const body=node(root,[0,-8,0],[.63*peck,0,0]);
+  m.box(node(body,[0,0,0],[Math.PI/2,0,0]),-3,-4,-3,6,8,6,0,9);
+  for(const sign of [-1,1]){
+   const wing=node(body,[sign*3,-3,0],[0,0,-sign*(wingAngle)]);
+   m.box(wing,sign===1?0:-1,0,-3,1,4,6,24,13)
+  }
+  const head=node(body,[0,-1+2.7*peck+step*.28,-4-peck],[peck*1.35+nod,look,0]);
+  m.box(head,-2,-6,-2,4,6,3,0,0);
+  m.box(head,-2,-4,-4,4,2,2,14,0);
+  m.box(head,-1,-2,-3,2,2,2,14,4);m.draw(damage)
+ }
+ return {model,node,tex,sound,smoke,chicken}
 })();

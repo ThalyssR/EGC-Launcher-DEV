@@ -164,7 +164,7 @@ class Desktop:
         if not target.startswith('http://127.0.0.1:'):https(target)
         req=Request(target+('/api/' if public else '/api/social/')+action,json.dumps(data).encode(),{"Content-Type":"application/json","Authorization":"Bearer "+('' if public else token)})
         try:
-            with urlopen(req,timeout=12) as response:return json.load(response)
+            with urlopen(req,timeout=4 if action=='skin' else 12) as response:return json.load(response)
         except HTTPError as e:
             try:msg=json.load(e)["error"]
             except Exception:msg=f"Hub EGC respondeu HTTP {e.code}."
@@ -313,11 +313,29 @@ class Desktop:
         data['last']=skin or data.get('last','')
         if not any(x['skin']==data['last'] for x in data['items']):data['last']=''
         source=(profile or {}).get('skin','') if mode=='microsoft' else skin
-        self.talk('skin',{'skin':source,'automatic':mode=='microsoft'},record['token'])
+        data['pending']={'skin':source,'automatic':mode=='microsoft'}
         save(path,data)
         self.settings.setdefault('launcherSkins',{})[record['id']]=skin
         self.persist(('launcherSkins',))
-        return {'ok':True}
+        return {'ok':True,'pending':not self.publish_wardrobe(record,path,data)}
+
+    def publish_wardrobe(self,record,path,data):
+        pending=data.get('pending')
+        if not pending:return True
+        try:self.talk('skin',pending,record['token'])
+        except (OSError,ValueError):
+            self.next_skin_retry=time.monotonic()+12
+            return False
+        data.pop('pending',None)
+        save(path,data)
+        return True
+
+    def retry_wardrobe(self,record):
+        if time.monotonic()<getattr(self,'next_skin_retry',0):return
+        with self.transaction():
+            path,data,_=self.wardrobe(record)
+            if data.get('pending') and self.social_record()==record:
+                self.publish_wardrobe(record,path,data)
 
     def cosmetic_state(self,record):
         _,data,active=self.wardrobe(record)
@@ -392,7 +410,7 @@ class Desktop:
                 item["server"]=world
             active=self.settings.get("profile")
             local_test=bool(active and active.get('mode')=='guest' and self.cfg.get('releaseChannel')=='dev')
-            if item.get('executor')=='horizon' and local_test: raise ValueError('Entre com Microsoft para jogar no Horizon.')
+            if item.get('executor','java')!='java':raise ValueError('Esta instância antiga usa um executor descontinuado. Os arquivos estão preservados.')
             profile=active if local_test else self.game_profile(active)
             if not download_only and not profile: raise ValueError("Escolha um perfil para jogar em Gerenciar conta.")
             if not download_only and self.sessions and self.sessions.busy(self.profile_id(profile)): raise ValueError("A conta Minecraft vinculada está em uso em outra sessão.")
@@ -403,8 +421,10 @@ class Desktop:
             self.stop_requested=False
             self.worker_active=True
             self.job={"phase":"install" if download_only else "starting","text":"Reparando instância" if repair else "Verificando instância" if download_only else "Preparando Minecraft","percent":None,"pack":id,"download":False,"repair":repair,"operation":"repair" if repair else "download" if download_only else "play"}
-        hide_after=time.time()+16 if item.get('survival') and not download_only else 0
+        hide_after=time.time()+40 if item.get('survival') and not download_only else 0
         self.animation_end=None
+        self.animation_id=secrets.token_hex(12) if hide_after else None
+        if self.animation_id:self.job={**self.job,"animation":self.animation_id}
         def worker(item=item):
             launch_started=time.monotonic()
             def timing(phase):
@@ -458,20 +478,7 @@ class Desktop:
                         time.sleep(.1)
                     if self.exiting: return
                     if auth_future and auth_future.done():token=auth_future.result()
-                    if item.get('executor')=='horizon':
-                        import survival
-                        engine_dir=survival.horizon(item.get('rustBuild'),self.report)
-                        item={**item,'minecraft':read(engine_dir/'research-lock.json',{})['minecraft']['version']}
-                        launch_tag=item.get('rustBuild','')
-                        if launch_tag:
-                            with self.transaction():
-                                worlds=self.local_worlds()
-                                if id in worlds:
-                                    worlds[id]['minecraft']=item['minecraft']
-                                    save(DATA/'survival-instances.json',worlds)
                     folder,version,changed=game.install(item,self.report,slot=self.slot,repair=repair)
-                    if item.get('executor')=='horizon':
-                        game.prepare_horizon(self.slot,self.report,engine_dir)
                 finally: install_lock.close()
                 timing("instance-ready")
                 if auth_future:
@@ -490,9 +497,7 @@ class Desktop:
                     self.report("Iniciando Minecraft",None)
                     launch_profile={**profile,'egcPort':PORT}
                     voicebridge.apply_devices(folder,self.settings.get('audio',{}))
-                    if item.get('executor')=='horizon':
-                        self.process=game.launch_horizon(folder,launch_profile,token,self.slot,self.report,engine_dir)
-                    elif local_test:
+                    if local_test:
                         self.process=game.launch_local(folder,version,launch_profile,ram,slot=self.slot)
                     else:
                         self.process=game.launch(item,folder,version,launch_profile,token,ram,slot=self.slot)
@@ -604,14 +609,14 @@ class Desktop:
             key=(record or {}).get('id') or (self.profile_id(profile) if profile else '')
             return read(self.journal_path(key),{}) if key else {}
         if action=='warden-end':
-            if self.job.get('pack')==d.get('id') and self.job.get('phase') in ('starting','install'):
+            if getattr(self,'animation_id',None) and d.get('animation')==self.animation_id and self.job.get('pack')==d.get('id') and self.job.get('phase') in ('starting','install'):
                 self.animation_end=time.time()
             return {}
         if action=='survival-versions':
             return self.survival_versions(d.get('loader'))
         if action=='survival-list':
-            return list(self.local_worlds().values())
-        if action in ('survival-create','survival-edit','survival-delete','loader-list','horizon-list'):
+            return [w for w in self.local_worlds().values() if w.get('executor','java')=='java']
+        if action in ('survival-create','survival-edit','survival-delete','loader-list'):
             import survival
             return survival.manage(self,action,d)
         if action.startswith('transfer/'):
@@ -631,7 +636,7 @@ class Desktop:
                 if action=='launcher-skin':return self.edit_wardrobe(record,d)
                 _,data,active=self.wardrobe(record)
                 profile=self.game_profile(self.settings.get('profile'))
-                return {**data,'active':active,'original':(profile or {}).get('skin',''),'connected':bool(profile)}
+                return {**data,'pending':bool(data.get('pending')),'active':active,'original':(profile or {}).get('skin',''),'connected':bool(profile)}
         if action=="memory": return memory.info()
         if action.startswith('community/'):
             op=action.split('/',1)[1]
@@ -772,6 +777,7 @@ class Desktop:
             try:
                 result=self.talk(name,d,token)
                 if name=='sync' and record and self.social_record()==record:
+                    self.retry_wardrobe(record)
                     if not result.get('unchanged'):
                         self.cosmetic_peers=[x for x in result.get('friends',[]) if x.get('accepted')]+result.get('members',[])
                         self.cosmetic_owner=record['id']

@@ -20,16 +20,15 @@ function survivalJob(){
  if(j.phase==='error'&&j.pack?.startsWith('survival-'))$('survivalInfo').textContent=j.text
 }
 async function versions(){
- const rust=$('executor').value==='horizon',ticket=++versionRequest;
- $('loader').disabled=rust;if(rust)$('loader').value='vanilla';
+ const ticket=++versionRequest;
  const loader=$('loader').value.toLowerCase(),select=$('mcVersion');
  options(select,[]);$('createWorld').disabled=true;
  $('survivalInfo').textContent='Consultando versões compatíveis…';
  try{
-  const list=rust?await api('horizon-list'):await api('survival-versions',{loader});
+  const list=await api('survival-versions',{loader});
   if(ticket!==versionRequest)return;
-  options(select,rust?[['','26.3 · Integrado'],...list.map(t=>[t,t])]:list.map(t=>[t,t]));
-  $('survivalInfo').textContent=rust?'Horizon em Rust · Outras compilações disponíveis são baixadas na primeira execução.':'Escolha a configuração e clique em Criar. Para jogar, passe o mouse sobre a capa.';
+  options(select,list.map(t=>[t,t]));
+  $('survivalInfo').textContent='Escolha a configuração e clique em Criar. Para jogar, passe o mouse sobre a capa.';
   $('createWorld').disabled=!select.options.length
  }catch(e){if(ticket===versionRequest)$('survivalInfo').textContent='Catálogo indisponível. '+e.message}
 }
@@ -43,7 +42,7 @@ function renderWorlds(prefer){
  const cards=$('worldCards');cards.replaceChildren();
  for(const w of worlds){
   const card=document.createElement('article');card.className='worldCard';card.dataset.world=w.id;
-  const engine=w.executor==='horizon'?'Horizon '+(w.rustBuild||'Rust'):w.loader==='neoforge'?'NeoForge':w.loader[0].toUpperCase()+w.loader.slice(1);
+  const engine=w.loader==='neoforge'?'NeoForge':w.loader[0].toUpperCase()+w.loader.slice(1);
   card.innerHTML='<button class="worldPlay"><span class="worldCover"></span><i></i><small></small></button><strong></strong><small></small><button class="pencil" title="Editar instância"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 16 17 3l4 4L8 20l-5 1zM14 6l4 4"/></svg></button>';
   const playButton=card.firstChild;
   playButton.dataset.id=w.id;playButton.dataset.name=w.name;
@@ -63,16 +62,15 @@ async function loadWorlds(prefer=localStorage.getItem('egcWorld')){
  worlds=await api('survival-list');renderWorlds(prefer);
  if(!$('mcVersion').options.length)versions()
 }
-$('executor').onchange=$('loader').onchange=versions;
+$('loader').onchange=versions;
 $('worldFolder').onclick=action(()=>api('survival-folder',{id:selectedWorld().id}));
 async function editWorld(w){
- const executor=w?.executor||$('executor').value,loader=w?.loader||$('loader').value.toLowerCase(),version=w?.minecraft||(executor==='horizon'?'26.3':$('mcVersion').value);
- const rustBuild=w?.rustBuild||(executor==='horizon'?$('mcVersion').value:'');
+ const loader=w?.loader||$('loader').value.toLowerCase(),version=w?.minecraft||$('mcVersion').value;
  let icon=w?.icon||'';
  dialog('<h2>'+(w?'Editar instância':'Criar instância')+'</h2><form id="nameWorld"><label class="coverPick"><span>Escolher capa PNG</span><input type="file" accept="image/png" hidden id="newCover"></label><label>Nome<input required maxlength="64" id="newWorldName"></label><label id="loaderLabel">Versão do carregador<select id="loaderBuild"></select></label><p id="worldError" role="status"></p><div class="worldBtns"><button type="submit" class="primary">'+(w?'Salvar':'Criar')+'</button>'+(w?'<button type="button" id="eraseWorld">Excluir</button>':'')+'</div></form>');
  const form=$('nameWorld'),submit=form.querySelector('.primary'),cover=form.querySelector('.coverPick'),error=$('worldError'),select=$('loaderBuild');
  function paint(){cover.style.backgroundImage=icon?'url("'+icon+'")':''}
- $('newWorldName').value=w?.name||'Sobrevivência '+(rustBuild||version);paint();
+ $('newWorldName').value=w?.name||'Sobrevivência '+version;paint();
  $('newCover').onchange=action(async e=>{
   const file=e.target.files[0];if(!file)return;
   if(file.type!=='image/png'||file.size>8388608)throw Error('Escolha um PNG de até 8 MB.');
@@ -88,7 +86,7 @@ async function editWorld(w){
  form.onsubmit=async e=>{
   e.preventDefault();submit.disabled=true;
   try{
-   const out=await api(w?'survival-edit':'survival-create',{id:w?.id,name:$('newWorldName').value.trim(),loaderVersion:select.value,loader,version,executor,rustBuild,icon});
+   const out=await api(w?'survival-edit':'survival-create',{id:w?.id,name:$('newWorldName').value.trim(),loaderVersion:select.value,loader,version,icon});
    close();$('worldFilter').value='';await loadWorlds(out.id);
    if(!w)sculkSignal(out.id)
   }catch(err){error.textContent=err.message}finally{submit.disabled=false}
@@ -109,12 +107,12 @@ async function launchWorld(w,following=false){
  if(launchingWorld)return;
  if(transferJob){if(transferJob.pack===w.id)partyFiles.cancel();return}
  if(state.job.phase==='playing'){confirmEGC('Encerrar Minecraft?','Salve seu mundo antes de encerrar.',async()=>{await api('stop-game');close()});return}
- if(['starting','install'].includes(state.job.phase)){cancelWarden();await api('cancel-game');return}
- if(!state.settings.profile||w.executor==='horizon'&&state.settings.profile.mode!=='microsoft'){await account();return}
+ if(['starting','install'].includes(state.job.phase)){state.job=await api('cancel-game');if(state.job.canceling)cancelWarden();drawJob();survivalJob();return}
+ if(!state.settings.profile){await account();return}
  launchingWorld=true;markWorld(w.id);
  try{
   state.job=await api('play',{id:w.id});window.egcShuffle?.();drawJob();
-  wardenRun(w.id);
+  wardenRun(w.id,state.job.animation);
   if(!following&&social?.party&&social.party===social.id)partyFiles.offer(w.id).catch(fail)
  }finally{launchingWorld=false;survivalJob()}
 }

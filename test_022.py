@@ -22,7 +22,7 @@ class Test022(unittest.TestCase):
                 a.exiting=True;a.update_presence();rpc.return_value.set.assert_called_with('',None)
     def test_ui(self):
         root=Path(__file__).parent/'web'
-        html=(root/'index.html').read_text();js=(root/'app.js').read_text()
+        html=(root/'index.html').read_text(encoding='utf-8-sig');js=(root/'app.js').read_text(encoding='utf-8-sig')
         for key in ('discordAppId','discordSave','discordPresence'):
             self.assertNotIn(key,html);self.assertNotIn(key,js)
         self.assertIn('data-pref="discordServer"',html)

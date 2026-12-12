@@ -43,7 +43,7 @@ $('socialLogin').onclick=()=>communityDialog();
 function communityDialog(){openView('settings');selectPane('privacyPane')}
 
 function drawProfile(){
- const p=state.settings.profile, shared=state.socialId===social?.id?social.skin:'',key=JSON.stringify([state.socialId,p,state.settings.launcherSkin,shared,state.skinSlim,state.skinMode]);
+ const p=state.settings.profile, shared=social&&state.socialId===social.id?social.skin:'',key=JSON.stringify([state.socialId,p,state.settings.launcherSkin,shared,state.skinSlim,state.skinMode]);
  if(profileKey===key)return;
  profileKey=key;
  $('socialName').textContent=$('settingsNick').textContent=state.socialName||'Conta EGC';$('socialLogin').hidden=true;

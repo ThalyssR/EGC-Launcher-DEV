@@ -38,7 +38,7 @@ class Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             p=Path(t)/'a.zip';stage=Path(t)/'stage';stage.mkdir();(stage/'options.txt').write_text('mine')
             with zipfile.ZipFile(p,'w') as z:z.writestr('mods/example.jar','test');z.writestr('options.txt','theirs')
-            self.assertEqual(instancezip.extract(p,stage),['mods/example.jar']);self.assertEqual((stage/'options.txt').read_text(),'mine')
+            self.assertEqual(instancezip.extract(p,stage),['mods/example.jar']);self.assertEqual((stage/'options.txt').read_text(encoding='utf-8-sig'),'mine')
     def test_layout(self):
         obj=pack({'id':'test','name':'Test','minecraft':'1.21.1','release':'1','ram':4,'order':1,'wallpaperFit':'art','wallpaperX':200,'wallpaperY':-1})
         self.assertEqual((obj['wallpaperFit'],obj['wallpaperX'],obj['wallpaperY']),('art',100,0))

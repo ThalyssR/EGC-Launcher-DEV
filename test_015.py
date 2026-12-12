@@ -32,10 +32,10 @@ class MoreTests(unittest.TestCase):
  def test_loader_cache(self):
   with tempfile.TemporaryDirectory() as d:
    rt=Path(d);mc=Mock();loader=Mock();loader.install.return_value='fabric-test';module=types.ModuleType('minecraft_launcher_lib.mod_loader');module.get_mod_loader=Mock(return_value=loader)
-   with patch.dict(sys.modules,{'minecraft_launcher_lib.mod_loader':module}), patch.object(game,'private_java',return_value=str(rt/'runtime/java.exe')):
+   with patch.dict(sys.modules,{'minecraft_launcher_lib.mod_loader':module}):
     self.assertEqual(game.ensure_runtime(mc,rt,'1.21.1',('fabric','0.16.0'),{}),'fabric-test')
     path=rt/'versions'/'fabric-test';path.mkdir(parents=True);(path/'fabric-test.json').write_text('{}')
-    self.assertEqual(game.ensure_runtime(mc,rt,'1.21.1',('fabric','0.16.0'),{}),'fabric-test');loader.install.assert_called_once();self.assertEqual(mc.install.install_minecraft_version.call_count,2);self.assertEqual(loader.install.call_args.kwargs['java'],str(rt/'runtime/java.exe'))
+    self.assertEqual(game.ensure_runtime(mc,rt,'1.21.1',('fabric','0.16.0'),{}),'fabric-test');loader.install.assert_called_once();mc.install.install_minecraft_version.assert_called_once()
  def test_bad_hash(self):
   with tempfile.TemporaryDirectory() as d:
    with self.assertRaises(ValueError):game.download('https://example.org/x',Path(d)/'x','oops','sha256',lambda a,b:None)

@@ -1,62 +1,6 @@
-"""Survival instances, versioned Horizon installs and party content."""
-import base64, hashlib, json, os, re, shutil, tempfile, time, uuid, zipfile
-from pathlib import Path
-from urllib.request import Request, urlopen
-from common import DATA, pack, read, save
-
-BASE='https://github.com/horizon-rust/horizon/releases/download/'
-BUILTIN='26.3'
-def releases(refresh=False):
-    path=DATA/'horizon/releases.json'
-    saved=read(path,{})
-    if refresh and time.time()-saved.get('time',0)>1800:
-        try:
-            req=Request('https://api.github.com/repos/horizon-rust/horizon/releases?per_page=100',headers={'User-Agent':'EGC-Launcher'})
-            with urlopen(req,timeout=7) as f: rows=json.load(f)
-            builds={}
-            for r in rows:
-                tag=r['tag_name']
-                if r.get('draft') or not re.fullmatch('[a-zA-Z0-9][a-zA-Z0-9._-]{0,74}',tag):continue
-                for a in r['assets']:
-                    sha=(a.get('digest') or '').removeprefix('sha256:')
-                    if a['name']=='horizon-windows-x64.zip' and re.fullmatch('[a-f0-9]{64}',sha):
-                        builds[tag]=sha
-            saved={'time':time.time(),'builds':{**saved.get('builds',{}),**builds}}
-            save(path,saved)
-        except (OSError,ValueError,KeyError,TypeError):pass
-    return saved.get('builds',{})
-
-def horizon(tag,report):
-    import game
-    if not tag:return Path(__file__).resolve().parent/'native/horizon'
-    sha=releases().get(tag) or releases(True).get(tag)
-    if not sha or not re.fullmatch('[a-f0-9]{64}',sha):raise ValueError('Versão do Horizon indisponível.')
-    folder=DATA/'horizon/builds'/sha
-    if (folder/'installed.json').exists():return folder
-    folder.parent.mkdir(exist_ok=True,parents=True)
-    with tempfile.TemporaryDirectory(dir=folder.parent) as td:
-        archive=Path(td)/'horizon.zip'
-        game.download(BASE+tag+'/horizon-windows-x64.zip',archive,sha,'sha256',
-            lambda n,total:report('Baixando Horizon '+tag,100*n/total if total else None),limit=600*1024**2)
-        stage=Path(td)/'files'
-        with zipfile.ZipFile(archive) as z:
-            exe=next((n for n in z.namelist() if n.split('/')[-1]=='horizon-client.exe'),None)
-            if not exe or sum(i.file_size for i in z.infolist())>2*1024**3:raise ValueError('Pacote Horizon inválido.')
-            prefix=exe[:-len('horizon-client.exe')]
-            for info in z.infolist():
-                if info.is_dir() or not info.filename.startswith(prefix):continue
-                rel=info.filename[len(prefix):]
-                if not re.fullmatch(r'[a-zA-Z0-9_ .+/$-]+',rel) or '..' in rel or rel.startswith('/'):raise ValueError('Caminho Horizon inválido.')
-                dest=stage/rel
-                dest.parent.mkdir(parents=True,exist_ok=True)
-                with z.open(info) as inp,dest.open('xb') as out:shutil.copyfileobj(inp,out)
-        for file in ['horizon-client.exe','horizon-prepare.exe','research-lock.json']:
-            if not (stage/file).is_file():raise ValueError('Esta versão do Horizon não inclui '+file)
-        pins=read(stage/'research-lock.json',{})['minecraft']
-        if not re.fullmatch(r'\d+(?:\.\d+)+',pins['version']):raise ValueError('Versão Minecraft incompatível.')
-        save(stage/'installed.json',{'tag':tag,'sha256':sha})
-        stage.rename(folder)
-    return folder
+"""Minecraft Java instances and party content."""
+import base64, hashlib, os, re, uuid, zipfile
+from common import DATA, pack, save
 
 def loader_list(app,loader,version):
     if loader=='vanilla':return []
@@ -76,7 +20,6 @@ def directory(app,key):
     return DATA/('instances' if app.slot==1 else 'instances-2')/key/'game'
 
 def manage(app,action,d):
-    if action=='horizon-list':return list(releases(True))
     if action=='loader-list':return loader_list(app,d['loader'],d['version'])
     key=d.get('id','')
     if action=='survival-create':key='survival-'+uuid.uuid4().hex[:16]
@@ -88,19 +31,14 @@ def manage(app,action,d):
         if not 1<=len(name)<=64:raise ValueError('Escolha um nome com até 64 caracteres.')
         icon=image(d.get('icon',''))
         version=old['minecraft'] if old else d['version']
-        executor=old['executor'] if old else d['executor']
-        tag=old.get('rustBuild','') if old else d.get('rustBuild','')
         loader=old['loader'] if old else d['loader']
-        if executor=='horizon':
-            if tag and tag not in releases():raise ValueError('Versão Rust indisponível.')
-            if loader!='vanilla' or not tag and version!=BUILTIN:raise ValueError('Escolha uma versão do Horizon.')
-            version=BUILTIN if not old else old['minecraft']
-        elif executor!='java' or not old and version not in app.survival_versions(loader):raise ValueError('Versão indisponível.')
+        if (old or d).get('executor','java')!='java':raise ValueError('Executor incompatível.')
+        if not old and version not in app.survival_versions(loader):raise ValueError('Versão indisponível.')
         lv=d.get('loaderVersion','') if loader!='vanilla' else ''
         if loader!='vanilla' and (not old or lv!=old.get('loaderVersion')):
             if lv not in loader_list(app,loader,version):raise ValueError('Carregador incompatível.')
         item=pack(dict(id=key,name=name,minecraft=version,release='1',order=0,ram=3,packageType='zip',loader=loader,loaderVersion=lv))
-        item.update(survival=True,executor=executor,icon=icon,rustBuild=tag if executor=='horizon' else '')
+        item.update(survival=True,executor='java',icon=icon)
     with app.transaction():
         worlds=app.local_worlds()
         if worlds.get(key)!=old:raise ValueError('A lista mudou. Abra novamente.')
@@ -139,7 +77,7 @@ def files(app,action,d):
                 rows.append(dict(path=rel,size=f.stat().st_size,sha=checksum(f)))
         if len(rows)>500 or sum(r['size'] for r in rows)>2**31:raise ValueError('Pacote da party muito grande.')
         app.share=(game,rows,uuid.uuid4().hex)
-        return dict(token=app.share[2],world={k:item.get(k,'') for k in ('id','minecraft','loader','loaderVersion','name','executor','rustBuild','icon')},files=rows)
+        return dict(token=app.share[2],world={k:item.get(k,'') for k in ('id','minecraft','loader','loaderVersion','name','executor','icon')},files=rows)
     if action=='send':
         game,rows,token=app.share
         if token!=d['token']:raise ValueError('Convite expirado.')
@@ -167,9 +105,9 @@ def files(app,action,d):
         if w['executor']=='java':
             if w['minecraft'] not in app.survival_versions(w['loader']):raise ValueError('Versão indisponível.')
             if w['loader']!='vanilla' and w['loaderVersion'] not in loader_list(app,w['loader'],w['minecraft']):raise ValueError('Carregador inválido.')
-        elif w['executor']!='horizon' or w['loader']!='vanilla' or w['rustBuild'] and w['rustBuild'] not in releases(True):raise ValueError('Executor incompatível.')
-        item=pack(dict(id=key,name=str(w['name'])[:64],minecraft=w['minecraft'] if w['executor']=='java' else BUILTIN,release='1',order=0,ram=3,packageType='zip',loader=w['loader'],loaderVersion=w['loaderVersion']))
-        item.update(executor=w['executor'],survival=True,icon=image(w['icon']),rustBuild=w['rustBuild'] if w['executor']=='horizon' else '',partySource=d['leader'])
+        else:raise ValueError('Executor incompatível.')
+        item=pack(dict(id=key,name=str(w['name'])[:64],minecraft=w['minecraft'],release='1',order=0,ram=3,packageType='zip',loader=w['loader'],loaderVersion=w['loaderVersion']))
+        item.update(executor=w['executor'],survival=True,icon=image(w['icon']),partySource=d['leader'])
         pending=[]
         for i,row in enumerate(rows):
             f=game/row['path']

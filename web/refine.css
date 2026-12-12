@@ -26,12 +26,11 @@ body:has(.holdingPig),body:has(.holdingPig) *{cursor:none!important}
 .slimSwitch i::before{content:"";position:absolute;left:3px;top:3px;width:9px;height:9px;background:white;border-radius:50%;transition:transform .16s}
 .slimSwitch[aria-checked=true] i{background:#70ac44}.slimSwitch[aria-checked=true] i::before{transform:translateX(12px)}
 .lookTools .eraseSkin:hover,.lookTools .eraseConfirm{color:#ff9a93}
-#skinHint{font-size:13px;color:#bfccbd}
 #survival .landscape{min-height:clamp(144px,25vh,275px);padding:28px 34px}
 #survival .landscape h1{font-size:clamp(32px,3.6vw,50px)}
 #survival .survivalCard{border:none;background:none;padding:0}
 .worldBar{display:flex;gap:16px;align-items:flex-end;padding:13px 16px;background:#1d2621;border:1px solid #374339;border-radius:12px;flex-wrap:wrap}
-.worldBar .survivalFields{flex:1;margin:0;min-width:min(100%,340px);display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:8px}
+.worldBar .survivalFields{flex:1;margin:0;min-width:min(100%,340px);display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .worldBar .survivalFields label{font-size:11px;gap:4px;font-weight:500;margin:0}
 #survival .worldBar select{font-size:13px;padding:7px;height:35px}
 .worldBar .survivalActions{gap:6px;margin:0}
@@ -84,3 +83,11 @@ body:has(.holdingPig),body:has(.holdingPig) *{cursor:none!important}
 #eraseWorld{color:#ffae9c;background:none;border:0}
 .modList{white-space:pre-wrap;overflow:auto;max-height:200px;padding:12px;background:#15191b;margin:12px 0}
 @media(prefers-reduced-motion:reduce){#createWorld i,.worldPlay.loading.pending:after{animation:none}}
+
+
+/* Reserve the lower half of the cover for the launch scene. */
+.worldPlay.loading i,.worldPlay.running i{top:18px;left:auto;right:10px;width:18px;height:18px;transform:translateY(-50%)}
+.worldPlay.loading small{top:9px;bottom:auto;left:10px;width:calc(100% - 44px);padding:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;text-align:left;text-shadow:0 1px 3px #000}
+.worldPlay{scroll-margin-top:60px}
+#skinHint{overflow-wrap:anywhere;font-size:13px;margin:0 0 12px;color:#dbe9cb}
+#skinHint:empty{display:none}

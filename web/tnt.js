@@ -12,7 +12,7 @@
   if(matchMedia('(prefers-reduced-motion: reduce)').matches){if(canPlay())play.click();return}
   active=true;const c=document.createElement('canvas');c.className='tntStage';c.setAttribute('aria-hidden','true');document.body.append(c);
   c.width=innerWidth;c.height=innerHeight;const g=c.getContext('2d');g.imageSmoothingEnabled=false;
-  const x=e.clientX,y=e.clientY,dir=x>innerWidth/2?1:-1,launch=canPlay(),start=performance.now(),fragments=[],crater=[];
+  const x=e.clientX,y=e.clientY,dir=x>innerWidth/2?1:-1,scene=launchScene,aim=scene?.aim(x,y),launch=!aim&&canPlay(),start=performance.now(),fragments=[],crater=[];
   let t=0,blast=-1,dx=-dir*64,z=Math.min(110,y+25),vx=dir*130,vz=30,angle=-.5,spin=3,bounces=0;
   window.egcPrimeArrowAudio?.();window.egcArrowSound?.('fuse');
   function cube(px,py,s,top,side,color,rotation=0){
@@ -27,7 +27,7 @@
    g.restore()
   }
   function detonate(){
-   blast=t;window.egcChicken?.bomb(x,y);window.egcArrowSound?.('explode');window.egcArrowSound?.('break');
+   blast=t;scene?.bomb(x,y,aim);if(!aim)window.egcChicken?.bomb(x,y);window.egcArrowSound?.('explode');window.egcArrowSound?.('break');
    if(launch&&canPlay()){play.animate([{opacity:.2,transform:'scale(.9)'},{opacity:1,transform:'scale(1)'}],320);play.click()}
    for(let i=-2;i<=2;i++)for(let j=-2;j<=2;j++){
     if(Math.abs(i)+Math.abs(j)>3)continue;
@@ -42,8 +42,9 @@
    if(blast<0){
     vz-=850*dt;z+=vz*dt;dx+=vx*dt;angle+=spin*dt;
     if(z<=0){z=0;vz=Math.abs(vz)*.38;vx*=.48;spin*=.53;bounces++}
+    if(aim){dx=-dir*50*Math.max(0,1-t/.21);z=66*Math.max(0,1-(t/.21)**2)}
     cube(x+dx,y-z,19.5,'tnt_top','tnt_side','#c04835',angle);
-    if(t>1.05&&bounces||t>1.65)detonate()
+    if(aim&&t>=.21||t>1.05&&bounces||t>1.65)detonate()
    }else{
     const age=t-blast;
     for(const {i,j,delay} of crater){
