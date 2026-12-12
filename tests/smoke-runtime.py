@@ -18,7 +18,7 @@ with tempfile.TemporaryDirectory(prefix='egc-clean-') as folder:
         runtime=Path(folder)/'runtime'
         callbacks={'setStatus':lambda message: print(message,flush=True)}
         version=game.ensure_runtime(mc,runtime,'1.21.1',('fabric','0.16.0'),callbacks)
-        java=game.private_java(mc,runtime,'1.21.1')
+        java = mc.command.get_minecraft_command(version, str(runtime), {'username': 'Smoke', 'uuid': '0'*32, 'token': '0'})[0]
         assert Path(java).is_relative_to(runtime.resolve()/'runtime')
         assert (runtime/'versions'/version/(version+'.json')).is_file()
         assert not any('phase=attempt' in line for f in (Path(folder)/'diagnostics').glob('github-*.log*') for line in f.read_text(encoding='utf-8').splitlines()), 'GitHub REST used during clean runtime installation'
