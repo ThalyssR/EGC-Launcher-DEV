@@ -288,7 +288,7 @@ def ensure_runtime(mc, runtime_dir, minecraft, loader, callbacks, repair=False):
             pass  # repair via the official loader installer
     mc.install.install_minecraft_version(minecraft,runtime,callback=callbacks)
     java=mc.runtime.get_executable_path(minecraft,runtime)
-    if java:
+    if isinstance(java,(str,Path)):
         p=Path(java)
         if p.name.lower()=='javaw.exe' and p.with_name('java.exe').is_file():
             java=str(p.with_name('java.exe'))
@@ -589,4 +589,3 @@ def ping(raw):
             d=json.loads(stream.read(size))
             return {"status":"Online","online":d["players"]["online"],"max":d["players"]["max"],"version":str(d["version"]["name"])[:80]}
     except (OSError,EOFError,ValueError,KeyError): return {"status":"Offline"}
-
