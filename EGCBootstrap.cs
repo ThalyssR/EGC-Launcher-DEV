@@ -48,7 +48,10 @@ internal static class Bootstrap {
                     if(Directory.Exists(final))CleanDir(final);
                     Directory.Move(temp,final);
                     break;
-                  }catch when(i<14){Thread.Sleep(400);}
+                  }catch{
+                    if(i==14)throw;
+                    Thread.Sleep(400);
+                  }
                 }
               }finally{CleanDir(temp);}
             }
