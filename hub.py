@@ -1,4 +1,4 @@
-"""Serviço da comunidade. Usa apenas a biblioteca padrão do Python."""
+"""ServiÃ§o da comunidade. Usa apenas a biblioteca padrÃ£o do Python."""
 import argparse
 import base64
 import hashlib
@@ -21,7 +21,7 @@ from common import DATA, ROOT, address, digest, pack, read, slug, configured_sec
 
 
 def turn_credentials(uid, now):
-    """Coturn REST: segredo somente no host; credencial temporária por usuário."""
+    """Coturn REST: segredo somente no host; credencial temporÃ¡ria por usuÃ¡rio."""
     secret=os.getenv("EGC_TURN_SECRET", "")
     urls=[u.strip() for u in os.getenv("EGC_TURN_URLS", "").split(",") if u.strip()]
     if not configured_secret(secret) or not urls or any(not u.startswith(("turn:", "turns:")) for u in urls): return []
@@ -71,9 +71,9 @@ class Hub:
             if action.startswith("plugin/"):
                 instance=slug(d["id"])
                 secret=os.getenv("EGC_PLUGIN_KEY_"+instance.upper().replace("-","_"),"")
-                if not secret or not hmac.compare_digest(digest(token),digest(secret)): raise PermissionError("Chave do plugin inválida.")
+                if not secret or not hmac.compare_digest(digest(token),digest(secret)): raise PermissionError("Chave do plugin invÃ¡lida.")
                 row=run("SELECT doc FROM packs WHERE id=?",(instance,)).fetchone()
-                if not row: raise ValueError("Instância desconhecida.")
+                if not row: raise ValueError("InstÃ¢ncia desconhecida.")
                 item=json.loads(row[0])
                 if action=="plugin/publish":
                     notes=str(d.get("log","")).strip()
@@ -85,10 +85,10 @@ class Hub:
                     rows=run("SELECT b.player,b.uid,u.party,u.seen,u.voice FROM bindings b JOIN users u ON b.uid=u.id WHERE b.pack=?",(instance,)).fetchall()
                     return {"pairs":duplicate_pairs(rows,now)}
                 player=str(d["player"])
-                if not re.fullmatch(r"[0-9a-fA-F-]{36}",player): raise ValueError("UUID inválido.")
+                if not re.fullmatch(r"[0-9a-fA-F-]{36}",player): raise ValueError("UUID invÃ¡lido.")
                 if action=="plugin/link":
                     row=run("SELECT uid FROM codes WHERE code=? AND expires>?",(digest(d["code"].upper()),now)).fetchone()
-                    if not row: raise ValueError("Código inválido ou expirado.")
+                    if not row: raise ValueError("CÃ³digo invÃ¡lido ou expirado.")
                     run("DELETE FROM codes WHERE uid=?",(row[0],))
                     run("INSERT OR REPLACE INTO bindings VALUES(?,?,?)",(instance,player,row[0]))
                     return {"ok":True}
@@ -99,7 +99,7 @@ class Hub:
                     for m in members:
                         if m["id"]!=member["id"]: run("INSERT INTO events(target,sender,kind,doc,created) VALUES(?,?,?,?,?)",(m["id"],member["id"],"play",json.dumps({"id":instance}),now))
                 return {"members":[m["name"] for m in members]}
-            if action.startswith("admin/"): raise PermissionError("Administração indisponível nesta API.")
+            if action.startswith("admin/"): raise PermissionError("AdministraÃ§Ã£o indisponÃ­vel nesta API.")
             scoped=action.startswith('social/')
             if scoped: action=action[7:]
             if action in ('register','login','recover'):
@@ -107,7 +107,7 @@ class Hub:
             me = run("SELECT u.* FROM social_sessions s JOIN users u ON u.id=s.uid WHERE s.hash=?",(digest(token),)).fetchone()
             if not me and not scoped:
                 me=run("SELECT * FROM users WHERE token=?",(digest(token),)).fetchone()
-            if not me: raise PermissionError("Sessão EGC expirada. Entre novamente.")
+            if not me: raise PermissionError("SessÃ£o EGC expirada. Entre novamente.")
             if action=='logout':
                 run('DELETE FROM social_sessions WHERE hash=?',(digest(token),))
                 return {'ok':True}
@@ -127,7 +127,7 @@ class Hub:
                     run("DELETE FROM invites WHERE leader=?",(uid,))
                 else: run("UPDATE users SET party=NULL WHERE id=?",(uid,))
             target = str(d.get("target",""))
-            if action=="friend": target=social_service.resolve(db,uid,target)
+            if action in ("friend","invite"): target=social_service.resolve(db,uid,target)
             if action == "sync":
                 if 'cosmetic_uuid' in d:
                     appearance=str(d['cosmetic_uuid'])
@@ -174,7 +174,7 @@ class Hub:
                     snapshot["revision"]=revision
                 return {**snapshot,"events":events,"now":now,"turn":turn_credentials(uid,now) if party else []}
             if action == "friend":
-                if target==uid or not run("SELECT 1 FROM users WHERE id=?",(target,)).fetchone(): raise ValueError("Código de amigo inválido.")
+                if target==uid or not run("SELECT 1 FROM users WHERE id=?",(target,)).fetchone(): raise ValueError("CÃ³digo de amigo invÃ¡lido.")
                 if run("SELECT 1 FROM friends WHERE a=? AND b=?",(target,uid)).fetchone():
                     run("UPDATE friends SET accepted=1 WHERE a=? AND b=?",(target,uid))
                 else: run("INSERT OR IGNORE INTO friends(a,b,requested) VALUES(?,?,?)",(uid,target,now))
@@ -182,16 +182,17 @@ class Hub:
                 run("DELETE FROM friends WHERE (a=? AND b=?) OR (a=? AND b=?)",(uid,target,target,uid))
                 run("DELETE FROM invites WHERE (leader=? AND target=?) OR (leader=? AND target=?)",(uid,target,target,uid))
             elif action == "create":
-                if party: raise ValueError("Você já está em uma party.")
+                if party: raise ValueError("VocÃª jÃ¡ estÃ¡ em uma party.")
                 run("UPDATE users SET party=id,privacy=\'private\' WHERE id=?",(uid,))
             elif action == "invite":
-                if party!=uid or not run("SELECT 1 FROM friends WHERE accepted AND ((a=? AND b=?) OR (a=? AND b=?))",(uid,target,target,uid)).fetchone(): raise ValueError("Convide um amigo como líder da party.")
+                if party!=uid or not run("SELECT 1 FROM friends WHERE accepted AND ((a=? AND b=?) OR (a=? AND b=?))",(uid,target,target,uid)).fetchone(): raise ValueError("Convide um amigo como lÃ­der da party.")
+                if run('SELECT 1 FROM users WHERE id=? AND party=?',(target,uid)).fetchone():raise ValueError('Esse amigo jÃ¡ estÃ¡ no grupo.')
                 run("INSERT OR IGNORE INTO invites(target,leader,created) VALUES(?,?,?)",(target,uid,now))
             elif action == "join":
                 open_party=social_service.is_friend(db,uid,target) and run("SELECT 1 FROM users WHERE id=? AND party=id AND privacy='open' AND seen>?",(target,now-90)).fetchone()
-                if social_service.blocked(db,uid,target) or run("SELECT 1 FROM users u JOIN social_blocks s ON ((s.owner=u.id AND s.target=?) OR (s.target=u.id AND s.owner=?)) WHERE u.party=?",(uid,uid,target)).fetchone(): raise ValueError("Grupo indisponível.")
+                if social_service.blocked(db,uid,target) or run("SELECT 1 FROM users u JOIN social_blocks s ON ((s.owner=u.id AND s.target=?) OR (s.target=u.id AND s.owner=?)) WHERE u.party=?",(uid,uid,target)).fetchone(): raise ValueError("Grupo indisponÃ­vel.")
                 if not open_party and not run("SELECT 1 FROM invites JOIN users ON users.id=leader WHERE target=? AND leader=? AND users.party=leader",(uid,target)).fetchone(): raise ValueError("Convite expirado.")
-                if run("SELECT COUNT(*) FROM users WHERE party=?",(target,)).fetchone()[0]>=8: raise ValueError("A party está cheia.")
+                if run("SELECT COUNT(*) FROM users WHERE party=?",(target,)).fetchone()[0]>=8: raise ValueError("A party estÃ¡ cheia.")
                 leave()
                 run("UPDATE users SET party=? WHERE id=?",(target,uid))
                 run("DELETE FROM invites WHERE target=?",(uid,))
@@ -202,22 +203,22 @@ class Hub:
                 event(target,"signal",d["signal"])
             elif action == "play":
                 obj=next((p for p in catalog() if p["id"]==d["id"]),None)
-                if party!=uid or not obj or obj["maintenance"]: raise ValueError("Instância ou líder indisponível.")
+                if party!=uid or not obj or obj["maintenance"]: raise ValueError("InstÃ¢ncia ou lÃ­der indisponÃ­vel.")
                 for row in run("SELECT id FROM users WHERE party=? AND id!=?",(uid,uid)).fetchall(): event(row[0],"play",{"id":obj["id"]})
             elif action == "world":
-                if party!=uid: raise PermissionError("Somente o líder pode convidar para um mundo.")
+                if party!=uid: raise PermissionError("Somente o lÃ­der pode convidar para um mundo.")
                 item=next((p for p in catalog() if p["id"]==d["id"]),None)
                 if item is None and re.fullmatch('survival-[a-f0-9]{16}',str(d['id'])):
                     linked=hashlib.sha256((uid+'|'+d['id']).encode()).hexdigest()[:16]
                     item={'id':'survival-'+linked,'maintenance':False}
-                if not item or item["maintenance"]: raise ValueError("Instância indisponível.")
+                if not item or item["maintenance"]: raise ValueError("InstÃ¢ncia indisponÃ­vel.")
                 address(d["address"])
                 for row in run("SELECT id FROM users WHERE party=? AND id!=?",(uid,uid)).fetchall():
                     event(row[0],"world",{"id":item["id"],"address":d["address"]})
             elif action == "downloaded":
-                if not run("SELECT 1 FROM packs WHERE id=?",(d["id"],)).fetchone(): raise ValueError("Instância desconhecida.")
+                if not run("SELECT 1 FROM packs WHERE id=?",(d["id"],)).fetchone(): raise ValueError("InstÃ¢ncia desconhecida.")
                 run("INSERT INTO downloads VALUES(?,1) ON CONFLICT(pack) DO UPDATE SET total=total+1",(d["id"],))
-            else: raise ValueError("Operação desconhecida.")
+            else: raise ValueError("OperaÃ§Ã£o desconhecida.")
             return {"ok":True}
 
 
@@ -233,8 +234,38 @@ class JsonHandler(BaseHTTPRequestHandler):
         size=int(self.headers.get("Content-Length",0))
         if size>160000 or size<0: raise ValueError("Mensagem muito grande.")
         data=json.loads(self.rfile.read(size) or b"{}")
-        if not isinstance(data,dict): raise ValueError("Formato inválido.")
+        if not isinstance(data,dict): raise ValueError("Formato invÃ¡lido.")
         return data
+
+def send_media(handler,root,name):
+    if not re.fullmatch(r'[0-9a-f]{64}\.(jpg|png|webp|mp4)',name):return handler.send({},404)
+    path=root/name
+    if not path.is_file():return handler.send({},404)
+    size=path.stat().st_size
+    start,end=0,size-1
+    spec=handler.headers.get('Range')
+    if spec:
+        m=re.fullmatch(r'bytes=(\d{1,12})-(\d{0,12})',spec)
+        if not m:return handler.send({},416)
+        start=int(m[1])
+        end=min(end,int(m[2] or end))
+        if start>end:return handler.send({},416)
+    handler.send_response(206 if spec else 200)
+    if spec:handler.send_header('Content-Range',f'bytes {start}-{end}/{size}')
+    handler.send_header('Content-Type',{'.mp4':'video/mp4','.jpg':'image/jpeg','.webp':'image/webp','.png':'image/png'}[path.suffix])
+    handler.send_header('Content-Length',str(end-start+1))
+    handler.send_header('Accept-Ranges','bytes')
+    handler.send_header('Cache-Control','public,max-age=31536000,immutable')
+    handler.send_header('X-Content-Type-Options','nosniff')
+    handler.end_headers()
+    with path.open('rb') as src:
+        src.seek(start)
+        while start<=end:
+            data=src.read(min(1024**2,end-start+1))
+            if not data:break
+            handler.wfile.write(data)
+            start+=len(data)
+
 
 def serve():
     parser=argparse.ArgumentParser()
@@ -247,12 +278,13 @@ def serve():
     if admin_key and not configured_secret(admin_key):
         raise ValueError("EGC_ADMIN_KEY deve ser gerada com openssl rand -hex 32.")
     if turn_key and (not configured_secret(turn_key) or turn_key==admin_key):
-        raise ValueError("EGC_TURN_SECRET deve ser uma chave aleatória independente.")
+        raise ValueError("EGC_TURN_SECRET deve ser uma chave aleatÃ³ria independente.")
     if admin_key:
         from admin_site import start_admin
         start_admin(hub)
     class Handler(JsonHandler):
         def do_GET(self):
+            if self.path.startswith('/packs/media/'):return send_media(self,hub.db.parent/'media',self.path[13:])
             match=re.fullmatch(r"/packs/([a-f0-9]{64})\.mrpack",self.path)
             if not match: return self.send({},404)
             path=DATA/'hub'/'uploads'/(match[1]+'.mrpack')
@@ -269,7 +301,7 @@ def serve():
         def do_POST(self):
             try:
                 if self.path.startswith("/api/admin/"): raise PermissionError("Rota privada.")
-                if not self.path.startswith("/api/"): raise ValueError("Rota inválida.")
+                if not self.path.startswith("/api/"): raise ValueError("Rota invÃ¡lida.")
                 self.send(hub.dispatch(self.path[5:],self.payload(),self.headers.get("Authorization","").removeprefix("Bearer ")))
             except PermissionError as e: self.send({"error":str(e)},403)
             except Exception as e: self.send({"error":str(e)},400)

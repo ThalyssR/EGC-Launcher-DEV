@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent
 DATA = Path(os.environ.get("EGC_DATA") or Path(os.getenv("LOCALAPPDATA") or Path.home()) / "EGCLauncher-DEV")
-VERSION = "0.2.9"
+VERSION = "0.2.10"
 
 def read(path, default):
     return json.loads(path.read_text(encoding="utf-8-sig")) if path.exists() else default
@@ -42,9 +42,34 @@ def address(raw):
         raise ValueError("Porta de servidor inválida.")
     return host, port
 
+def gallery(rows):
+    if not isinstance(rows,list) or len(rows)>12:raise ValueError('Use até 12 mídias por instância.')
+    result=[]
+    for row in rows:
+        if not isinstance(row,dict):raise ValueError('Mídia inválida.')
+        kind=row.get('kind')
+        src=str(row.get('src','')).strip()
+        if len(src)>1500:raise ValueError('Link de mídia muito longo.')
+        if kind=='youtube':
+            from urllib.parse import parse_qs
+            u=urlsplit(https(src))
+            if u.hostname=='youtu.be':code=u.path.lstrip('/')
+            elif u.hostname in ('youtube.com','www.youtube.com','m.youtube.com'):
+                code=parse_qs(u.query).get('v',[''])[0] if u.path=='/watch' else u.path.split('/')[-1] if u.path.startswith(('/shorts/','/embed/','/live/')) else ''
+            else:code=''
+            if not re.fullmatch('[a-zA-Z0-9_-]{11}',code):raise ValueError('Confira o link do YouTube.')
+            src='https://www.youtube.com/watch?v='+code
+        elif kind in ('image','video'):
+            if not re.fullmatch(r'/packs/media/[a-f0-9]{64}\.(jpg|png|webp|mp4)',src):https(src)
+        else:raise ValueError('Tipo de mídia inválido.')
+        result.append({'kind':kind,'src':src})
+    return result
+
+
 def pack(data):
     item = {k: str(data.get(k, "")).strip() for k in ("id","name","description","minecraft","release","server","url","sha256","theme","log","updated","iconUrl","wallpaper")}
     slug(item["id"])
+    item["gallery"]=gallery(data.get("gallery",[]))
     if not item["name"] or len(item["name"]) > 64 or not re.fullmatch(r"[\w.-]{1,40}",item["release"]) or not re.fullmatch(r"\d[\w.-]{1,39}",item["minecraft"]):
         raise ValueError("Revise o nome e as versões da instância.")
     if item["url"]:

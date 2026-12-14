@@ -160,7 +160,7 @@ class Desktop:
     def talk(self,action,data,token=""):
         public=action in ('catalog','editorial')
         target=(self.cfg.get('catalogHub') or self.cfg.get('hub') or self.remote).rstrip('/') if public else self.remote
-        if not target:raise ValueError('Hub EGC não configurado.')
+        if not target:raise ValueError('Hub EGC nÃ£o configurado.')
         if not target.startswith('http://127.0.0.1:'):https(target)
         req=Request(target+('/api/' if public else '/api/social/')+action,json.dumps(data).encode(),{"Content-Type":"application/json","Authorization":"Bearer "+('' if public else token)})
         try:
@@ -168,7 +168,9 @@ class Desktop:
         except HTTPError as e:
             try:msg=json.load(e)["error"]
             except Exception:msg=f"Hub EGC respondeu HTTP {e.code}."
-            if e.code in (401,403) and action=="sync": raise PermissionError("Sessão EGC expirada.") from None
+            if action=='search' and (e.code in (404,405,501) or str(msg).lower().startswith('rota social indispon')):
+                raise ValueError('Pesquisa indisponÃ­vel.') from None
+            if e.code in (401,403) and action=="sync" : raise PermissionError("SessÃ£o EGC expirada.") from None
             raise ValueError(msg) from None
     def profile_id(self,p):
         return p['mode']+':'+(p.get('uuid') or p['name'].lower())
@@ -198,7 +200,7 @@ class Desktop:
     def switch(self,p):
         with self.transaction():
             if self.job['phase'] in ('install','starting','playing','updating'): raise ValueError('Encerre o jogo antes de trocar de conta.')
-            if p and self.sessions and self.sessions.busy(self.profile_id(p)): raise ValueError('Esta conta já está em uso em outro EGC Launcher.')
+            if p and self.sessions and self.sessions.busy(self.profile_id(p)): raise ValueError('Esta conta jÃ¡ estÃ¡ em uso em outro EGC Launcher.')
             self.pending=None
             self.settings['profile']=p
             if self.sessions: self.sessions.claim(self.profile_id(p) if p else '',p['name'] if p else 'Sem conta')
@@ -248,13 +250,13 @@ class Desktop:
         if not record:raise ValueError('Entre na comunidade EGC com seu PIN.')
         return record['token']
     def social_auth(self,action,d,key=None):
-        if action not in ('login','register','recover'):raise ValueError('Operação inválida.')
+        if action not in ('login','register','recover'):raise ValueError('OperaÃ§Ã£o invÃ¡lida.')
         result=self.talk(action,{k:d.get(k,'') for k in ('name','pin','recovery')})
         path=self.social_file(key or self.launcher_session_key());path.parent.mkdir(parents=True,exist_ok=True)
         temp=path.with_name('.'+secrets.token_hex(8)+'.tmp');temp.write_bytes(protect(json.dumps({k:result[k] for k in ('id','name','token')}).encode()));os.replace(temp,path)
         return {k:result[k] for k in ('id','name','recovery') if k in result}
     def report(self,label,progress):
-        if self.cancel_event.is_set() and self.job.get("phase") in ("install","starting"): raise InterruptedError("Operação cancelada.")
+        if self.cancel_event.is_set() and self.job.get("phase") in ("install","starting"): raise InterruptedError("OperaÃ§Ã£o cancelada.")
         self.job={**self.job,"text":label,"percent":progress}
     def game_profile(self,profile):
         if profile and profile.get('mode')=='microsoft': return profile
@@ -266,7 +268,7 @@ class Desktop:
         with self.lock:
             if self.job['phase'] not in ('install','starting'): return self.job
             self.cancel_event.set()
-            self.job={**self.job,'text':'Cancelando…','canceling':True,'percent':None}
+            self.job={**self.job,'text':'Cancelandoâ€¦','canceling':True,'percent':None}
             if self.process and self.process.poll() is None: self.process.terminate()
             return self.job
     def journal_path(self, identity):
@@ -292,14 +294,14 @@ class Desktop:
         path,data,active=self.wardrobe(record)
         mode=d.get('mode',data['mode'])
         profile=self.game_profile(self.settings.get('profile'))
-        if mode not in ('microsoft','egc','friends'): raise ValueError('Modo inválido.')
+        if mode not in ('microsoft','egc','friends'): raise ValueError('Modo invÃ¡lido.')
         if mode=='microsoft' and not profile: raise ValueError('Entre com Microsoft.')
         skin=d.get('skin',active)
         item=next((x for x in data['items'] if x['skin']==skin),None)
         if skin and not item:
             if not skin.startswith('data:image/png;base64,') or len(skin)>25000: raise ValueError('Use uma skin PNG.')
             raw=base64.b64decode(skin.split(',',1)[1],validate=True)
-            if raw[:8]!=bytes.fromhex('89504e470d0a1a0a') or int.from_bytes(raw[16:20],'big')!=64 or int.from_bytes(raw[20:24],'big') not in (32,64): raise ValueError('Formato de skin inválido.')
+            if raw[:8]!=bytes.fromhex('89504e470d0a1a0a') or int.from_bytes(raw[16:20],'big')!=64 or int.from_bytes(raw[20:24],'big') not in (32,64): raise ValueError('Formato de skin invÃ¡lido.')
             item={'name':str(d.get('name','Skin'))[:64],'skin':skin,'slim':False}
             data['items'].append(item)
         if item and d.get('delete'):
@@ -337,17 +339,27 @@ class Desktop:
             if data.get('pending') and self.social_record()==record:
                 self.publish_wardrobe(record,path,data)
 
-    def cosmetic_state(self,record):
+    def cosmetic_state(self,record,profile=None):
         _,data,active=self.wardrobe(record)
         p=self.settings.get('profile') or {}
         if self.cfg.get('releaseChannel')!='dev':p=self.game_profile(p) or {}
+        if profile is not None:p=profile
         key=p.get('uuid','').replace('-','').lower()
         if p.get('mode')=='guest':
             key=uuid.UUID(bytes=hashlib.md5(('OfflinePlayer:'+p['name']).encode()).digest(),version=3).hex
         slim=any(x.get('slim') and x['skin']==active for x in data['items'])
         return {'cosmetic_uuid':key if active and data['mode']=='egc' else '', 'cosmetic_slim':slim,'skin':active}
 
+    def prime_cosmetics(self,record,profile):
+        # Local data first, even when sync is delayed or the pack was already present.
+        own=self.cosmetic_state(record,profile) if record else {}
+        self.cache_cosmetics(own,[],None)
+
     def cache_cosmetics(self,own,roster,token):
+        with self.__dict__.setdefault("_cosmetic_lock",threading.RLock()):
+            self._write_cosmetics(own,roster,token)
+
+    def _write_cosmetics(self,own,roster,token):
         directory=DATA/'cosmetics'/str(self.slot)
         directory.mkdir(parents=True,exist_ok=True)
         keep={}
@@ -399,28 +411,28 @@ class Desktop:
 
     def start(self,id,world=None,party_launch=False,download_only=False,repair=False):
         with self.lock:
-            if self.worker_active or self.job["phase"] in ("install","starting","playing","updating","restart"): raise ValueError("Já existe uma sessão em andamento.")
+            if self.worker_active or self.job["phase"] in ("install","starting","playing","updating","restart"): raise ValueError("JÃ¡ existe uma sessÃ£o em andamento.")
             item=self.local_worlds().get(id) if id.startswith('survival-') else None
             if item is None:
                 item=next((pack(p) for p in self.talk("catalog",{}) if p["id"]==id),None)
 
-            if not item or item["maintenance"]: raise ValueError("Esta instância está indisponível.")
+            if not item or item["maintenance"]: raise ValueError("Esta instÃ¢ncia estÃ¡ indisponÃ­vel.")
             if world:
                 address(world)
                 item["server"]=world
             active=self.settings.get("profile")
             local_test=bool(active and active.get('mode')=='guest' and self.cfg.get('releaseChannel')=='dev')
-            if item.get('executor','java')!='java':raise ValueError('Esta instância antiga usa um executor descontinuado. Os arquivos estão preservados.')
+            if item.get('executor','java')!='java':raise ValueError('Esta instÃ¢ncia antiga usa um executor descontinuado. Os arquivos estÃ£o preservados.')
             profile=active if local_test else self.game_profile(active)
             if not download_only and not profile: raise ValueError("Escolha um perfil para jogar em Gerenciar conta.")
-            if not download_only and self.sessions and self.sessions.busy(self.profile_id(profile)): raise ValueError("A conta Minecraft vinculada está em uso em outra sessão.")
+            if not download_only and self.sessions and self.sessions.busy(self.profile_id(profile)): raise ValueError("A conta Minecraft vinculada estÃ¡ em uso em outra sessÃ£o.")
             record=self.social_record() if hasattr(self,'remote') else None
             stats_id=(record or {}).get('id') or (self.profile_id(profile) if profile else '')
             ram=None if download_only else memory.effective(self.settings["ram"].get(id,item["ram"]))
             self.cancel_event.clear()
             self.stop_requested=False
             self.worker_active=True
-            self.job={"phase":"install" if download_only else "starting","text":"Reparando instância" if repair else "Verificando instância" if download_only else "Preparando Minecraft","percent":None,"pack":id,"download":False,"repair":repair,"operation":"repair" if repair else "download" if download_only else "play"}
+            self.job={"phase":"install" if download_only else "starting","text":"Reparando instÃ¢ncia" if repair else "Verificando instÃ¢ncia" if download_only else "Preparando Minecraft","percent":None,"pack":id,"download":False,"repair":repair,"operation":"repair" if repair else "download" if download_only else "play"}
         hide_after=time.time()+40 if item.get('survival') and not download_only else 0
         self.animation_end=None
         self.animation_id=secrets.token_hex(12) if hide_after else None
@@ -446,7 +458,7 @@ class Desktop:
                 token=""
                 if not download_only:
                     license_lock=multi.FileLock(DATA/'sessions'/('game-'+hashlib.sha256(self.profile_id(profile).encode()).hexdigest()+'.lock'))
-                    if not license_lock.acquire(): raise ValueError("Esta conta Minecraft já está sendo usada para jogar.")
+                    if not license_lock.acquire(): raise ValueError("Esta conta Minecraft jÃ¡ estÃ¡ sendo usada para jogar.")
                     if local_test:
                         self.report("Preparando perfil local de teste",None)
                     else:
@@ -454,10 +466,10 @@ class Desktop:
                         def validate_account():
                             ms=game.engine().microsoft_account
                             account_path=self.account_file(profile)
-                            if not account_path.exists(): raise ValueError("Sessão Microsoft indisponível. Reconecte a conta em Gerenciar conta.")
+                            if not account_path.exists(): raise ValueError("SessÃ£o Microsoft indisponÃ­vel. Reconecte a conta em Gerenciar conta.")
                             sealed=account_path.read_bytes()
                             account=ms.complete_refresh(self.cfg["microsoftClientId"],None,REDIRECT,protect(sealed,True).decode())
-                            if account.get("id")!=profile.get("uuid"): raise ValueError("A conta Microsoft retornada não corresponde ao perfil salvo.")
+                            if account.get("id")!=profile.get("uuid"): raise ValueError("A conta Microsoft retornada nÃ£o corresponde ao perfil salvo.")
                             account_path.write_bytes(protect(account["refresh_token"].encode()))
                             token=account["access_token"]
                             game.verify_entitlement(token,profile["uuid"])
@@ -470,11 +482,11 @@ class Desktop:
                             auth_future=auth_pool.submit(validate_account)
                         else:
                             token=validate_account()
-                self.report("Validando conta e verificando arquivos" if auth_future else "Verificando arquivos da instância",None)
+                self.report("Validando conta e verificando arquivos" if auth_future else "Verificando arquivos da instÃ¢ncia",None)
                 install_lock=multi.FileLock(DATA/'sessions'/'install.lock')
                 try:
                     while not install_lock.acquire():
-                        self.report("Aguardando outra instalação",None)
+                        self.report("Aguardando outra instalaÃ§Ã£o",None)
                         time.sleep(.1)
                     if self.exiting: return
                     if auth_future and auth_future.done():token=auth_future.result()
@@ -482,11 +494,11 @@ class Desktop:
                 finally: install_lock.close()
                 timing("instance-ready")
                 if auth_future:
-                    self.report("Concluindo validação da conta Minecraft",None)
+                    self.report("Concluindo validaÃ§Ã£o da conta Minecraft",None)
                     token=auth_future.result()
-                self.report("Arquivos da instância verificados",100)
+                self.report("Arquivos da instÃ¢ncia verificados",100)
                 if download_only:
-                    self.job={"phase":"idle","text":"Instância instalada.","percent":100,"pack":id,"installed":True,"download":changed,"repair":repair,"operation":"repair" if repair else "download"}
+                    self.job={"phase":"idle","text":"InstÃ¢ncia instalada.","percent":100,"pack":id,"installed":True,"download":changed,"repair":repair,"operation":"repair" if repair else "download"}
                     return
                 if changed and not item.get("survival") and self.settings["telemetry"]:
                     try: self.talk("downloaded",{"id":id},self.identity())
@@ -495,6 +507,7 @@ class Desktop:
                 with self.lock:
                     if self.exiting: return
                     self.report("Iniciando Minecraft",None)
+                    if hasattr(self,'remote'):self.prime_cosmetics(record,profile)
                     launch_profile={**profile,'egcPort':PORT}
                     voicebridge.apply_devices(folder,self.settings.get('audio',{}))
                     if local_test:
@@ -504,9 +517,9 @@ class Desktop:
                     try: self.game_job=lifecycle.bind_game(self.process)
                     except OSError:
                         self.process.terminate()
-                        raise ValueError('Não foi possível vincular o processo do Minecraft ao launcher.')
+                        raise ValueError('NÃ£o foi possÃ­vel vincular o processo do Minecraft ao launcher.')
                 timing("java-created")
-                self.job={**self.job,"phase":"starting","text":"Abrindo Minecraft…","percent":None}
+                self.job={**self.job,"phase":"starting","text":"Abrindo Minecraftâ€¦","percent":None}
                 # Native host observes the real Java window before minimizing.
                 if self.sessions:
                     (self.sessions.root/f'{self.slot}.game-ready.json').unlink(missing_ok=True)
@@ -522,9 +535,9 @@ class Desktop:
                 if self.cancel_event.is_set():
                     if self.process.poll() is None: self.process.terminate()
                     self.process.wait()
-                    raise InterruptedError("Inicialização cancelada.")
+                    raise InterruptedError("InicializaÃ§Ã£o cancelada.")
                 if self.process.poll() is None:
-                    self.job={**self.job,"phase":"playing","text":"Minecraft em execução","percent":100}
+                    self.job={**self.job,"phase":"playing","text":"Minecraft em execuÃ§Ã£o","percent":100}
                     self.presence_pack=item.get("name",id);self.presence_started=time.time();self.update_presence()
                 timing("window-wait-finished")
                 if party_launch and not item.get('survival') and self.process.poll() is None:
@@ -555,13 +568,13 @@ class Desktop:
                         stats['instances']=sorted(set(stats.get('instances',[]))|{id})
                         save(path,stats)
                 if self.stop_requested and code==0: code=0
-                self.job={"phase":"idle" if code==0 else "error","text":"Jogo encerrado" if code==0 else f"Minecraft fechou com código {code}. Consulte {folder/'logs'/'egc-launch.log'}.","percent":0}
+                self.job={"phase":"idle" if code==0 else "error","text":"Jogo encerrado" if code==0 else f"Minecraft fechou com cÃ³digo {code}. Consulte {folder/'logs'/'egc-launch.log'}.","percent":0}
             except InterruptedError:
-                self.job={"phase":"idle","text":"Operação cancelada. O download poderá ser retomado.","percent":0,"pack":id}
+                self.job={"phase":"idle","text":"OperaÃ§Ã£o cancelada. O download poderÃ¡ ser retomado.","percent":0,"pack":id}
             except Exception as e:
                 import httpdiag
                 httpdiag.failure(e,"game")
-                self.job={"phase":"idle" if self.cancel_event.is_set() else "error","text":"Operação cancelada." if self.cancel_event.is_set() else str(e),"percent":0,"pack":id}
+                self.job={"phase":"idle" if self.cancel_event.is_set() else "error","text":"OperaÃ§Ã£o cancelada." if self.cancel_event.is_set() else str(e),"percent":0,"pack":id}
             finally:
                 if auth_pool:auth_pool.shutdown(wait=True,cancel_futures=True)
                 if license_lock: license_lock.close()
@@ -589,7 +602,7 @@ class Desktop:
                 except OSError: pass
             self.overlay_value=members
     def api(self,action,d):
-        if self.exiting: raise ValueError('O launcher está encerrando.')
+        if self.exiting: raise ValueError('O launcher estÃ¡ encerrando.')
         if action in ('accounts','account/select','account/delete','guest','logout','settings','audio','update','play','account/link-game'):
             with self.transaction():
                 self.refresh_profiles()
@@ -624,7 +637,7 @@ class Desktop:
             return survival.files(self,action.split('/')[1],d)
         if action=='survival-folder':
             key=d.get('id')
-            if key not in self.local_worlds(): raise ValueError('Selecione uma instância.')
+            if key not in self.local_worlds(): raise ValueError('Selecione uma instÃ¢ncia.')
             directory=DATA/('instances' if self.slot==1 else 'instances-2')/key/'game'
             directory.mkdir(parents=True,exist_ok=True)
             os.startfile(directory)
@@ -666,15 +679,15 @@ class Desktop:
             return [{'id':self.profile_id(p),'name':p['name'],'mode':p['mode'],'skin':p.get('skin',''),'gameAccount':p.get('gameAccount',''),'busy':bool(self.sessions and self.sessions.busy(self.profile_id(p)))} for p in self.settings['profiles']]
         if action=='account/link-game':
             active=self.settings.get('profile')
-            if not active or active.get('mode')!='guest' or self.job['phase'] in ('install','starting','playing','updating'): raise ValueError('Vínculo indisponível durante uma sessão.')
+            if not active or active.get('mode')!='guest' or self.job['phase'] in ('install','starting','playing','updating'): raise ValueError('VÃ­nculo indisponÃ­vel durante uma sessÃ£o.')
             linked=next((p for p in self.settings['profiles'] if p.get('mode')=='microsoft' and self.profile_id(p)==d.get('id')),None)
             if not linked: raise ValueError('Escolha uma conta Microsoft salva.')
             self.remember({**active,'gameAccount':self.profile_id(linked)})
             return self.settings
         if action in ('account/select','account/delete'):
             p=next((p for p in self.settings['profiles'] if self.profile_id(p)==d.get('id')),None)
-            if not p: raise ValueError('Conta não encontrada.')
-            if self.sessions and self.sessions.busy(self.profile_id(p)): raise ValueError('Esta conta já está em uso em outro EGC Launcher.')
+            if not p: raise ValueError('Conta nÃ£o encontrada.')
+            if self.sessions and self.sessions.busy(self.profile_id(p)): raise ValueError('Esta conta jÃ¡ estÃ¡ em uso em outro EGC Launcher.')
             if action=='account/select': self.switch(p)
             else:
                 if self.job['phase'] in ('install','starting','playing','updating'): raise ValueError('Encerre o jogo antes de remover uma conta.')
@@ -690,13 +703,18 @@ class Desktop:
             return self.settings
         if action=="catalog":
             result=self.talk("catalog",{})
+            from common import gallery
+            base=(self.cfg.get('catalogHub') or self.cfg.get('hub') or self.remote).rstrip('/')
             for p in result:
+                p['gallery']=gallery(p.get('gallery',[]))
+                for media in p['gallery']:
+                    if media['src'].startswith('/packs/media/'):media['src']=base+media['src']
                 p["installed"],p["needsUpdate"]=game.instance_status(pack(p),self.slot)
             return result
         if action=="editorial": return self.talk("editorial",{})
         if action=="window-preset":
             preset=d.get("preset")
-            if preset not in ("small","normal","large"): raise ValueError("Tamanho inválido.")
+            if preset not in ("small","normal","large"): raise ValueError("Tamanho invÃ¡lido.")
             save(DATA/"window-preset.json",preset)
             if self.sessions: save(self.sessions.root/f"{self.slot}.size.json",{"pid":os.getpid(),"preset":preset})
             return {"preset":preset}
@@ -711,7 +729,7 @@ class Desktop:
                 if self.stop_requested: return self.job
                 self.stop_requested=True
                 self.stop_at=time.monotonic()
-                self.job={**self.job,'text':'Encerrando Minecraft…','stopping':True}
+                self.job={**self.job,'text':'Encerrando Minecraftâ€¦','stopping':True}
                 # Ask the real window to close normally; never kill automatically on a timeout.
                 if self.sessions and sys.platform=='win32':
                     save(self.sessions.command(self.slot),{'pid':os.getpid(),'action':'stop-game','gamePid':self.process.pid})
@@ -763,7 +781,9 @@ class Desktop:
             return {}
         if action.startswith("hub/"):
             name=action[4:]
-            if name.startswith(("admin/","plugin/")): raise PermissionError("Operação indisponível no launcher.")
+            if name.startswith(("admin/","plugin/")): raise PermissionError("OperaÃ§Ã£o indisponÃ­vel no launcher.")
+            if name in ('friend','invite'):
+                d={**d,'target':re.sub(r'^(?:id\s*:\s*|#)','',str(d.get('target','')).strip(),flags=re.I).strip().lower()}
             if name=="sync":
                 record=self.social_record()
                 social_id=(record or {}).get('id')
@@ -795,19 +815,19 @@ class Desktop:
         if action=="update":
             if self.sessions and len(self.sessions.active())>1: raise ValueError("Feche o outro EGC Launcher antes de atualizar.")
             with self.lock:
-                if not self.update or self.job["phase"] in ("playing","install","starting","updating"): raise ValueError("Atualização indisponível durante uma sessão.")
+                if not self.update or self.job["phase"] in ("playing","install","starting","updating"): raise ValueError("AtualizaÃ§Ã£o indisponÃ­vel durante uma sessÃ£o.")
                 self.job={"phase":"updating","text":"Atualizando EGC Launcher","percent":0}
             if self.sessions: self.sessions.update(updating=True)
             def work():
                 try:
                     updates.apply(self.update,self.report)
-                    self.job={"phase":"restart","text":"Reiniciando…","percent":100}
+                    self.job={"phase":"restart","text":"Reiniciandoâ€¦","percent":100}
                 except Exception as e:
                     self.job={"phase":"error","text":str(e),"percent":0}
                     if self.sessions: self.sessions.update(updating=False)
             threading.Thread(target=work,daemon=True).start()
             return {}
-        raise ValueError("Operação desconhecida.")
+        raise ValueError("OperaÃ§Ã£o desconhecida.")
     def oauth(self,url):
         pending=self.pending
         if not pending or pending[2]<time.time(): raise ValueError("Login expirado.")
@@ -820,7 +840,7 @@ class Desktop:
         skin=next((s["url"] for s in skins if s.get("state")=="ACTIVE"),"").replace("http://","https://")
         p={"mode":"microsoft","name":account["name"],"uuid":account["id"],"skin":skin}
         with self.transaction():
-            if self.sessions and self.sessions.busy(self.profile_id(p)): raise ValueError('Esta conta já está em uso em outro EGC Launcher.')
+            if self.sessions and self.sessions.busy(self.profile_id(p)): raise ValueError('Esta conta jÃ¡ estÃ¡ em uso em outro EGC Launcher.')
             if self.job['phase'] in ('install','starting','playing','updating'): raise ValueError('Encerre o jogo antes de trocar de conta.')
             target=self.account_file(p); target.parent.mkdir(parents=True,exist_ok=True)
             target.write_bytes(protect(account['refresh_token'].encode()))
@@ -836,7 +856,7 @@ def confirm_second():
     if '--startup' in sys.argv: return False
     if sys.platform=='win32':
         import ctypes
-        return ctypes.windll.user32.MessageBoxW(0,'Você tem certeza que deseja abrir outro launcher?','EGC Launcher',0x24|0x100)==6
+        return ctypes.windll.user32.MessageBoxW(0,'VocÃª tem certeza que deseja abrir outro launcher?','EGC Launcher',0x24|0x100)==6
     return '--second' in sys.argv
 
 def main():
@@ -878,7 +898,7 @@ def start_shared_tray(sessions, executable):
 def run_session(app,sessions):
     global PORT,ORIGIN,REDIRECT
     cookie_name=f'egcDevSession{sessions.slot}'
-    title=f'EGC Launcher DEV · ElGatoCarioca [{sessions.slot}-{os.getpid()}]'
+    title=f'EGC Launcher DEV Â· ElGatoCarioca [{sessions.slot}-{os.getpid()}]'
     cookie=secrets.token_urlsafe(32)
     entry=secrets.token_urlsafe(32)
     class Handler(JsonHandler):
@@ -897,7 +917,7 @@ def run_session(app,sessions):
             if loc.path=="/oauth/callback":
                 try: app.oauth(ORIGIN+self.path); msg="Conta conectada. Volte para o EGC Launcher."
                 except ValueError as e: msg=str(e)
-                except Exception: msg="Falha ao conectar a conta. Verifique a permissão do aplicativo e tente novamente."
+                except Exception: msg="Falha ao conectar a conta. Verifique a permissÃ£o do aplicativo e tente novamente."
                 return self.send(msg.encode(),kind="text/plain; charset=utf-8")
             if re.fullmatch('/egc-texture/[0-9a-f]{64}',loc.path):
                 digest=loc.path.rsplit('/',1)[1]
@@ -921,13 +941,13 @@ def run_session(app,sessions):
             if not path.is_relative_to(root) or not path.is_file(): return self.send({},404)
             kind={".js":"text/javascript; charset=utf-8",".html":"text/html; charset=utf-8",".css":"text/css; charset=utf-8",".svg":"image/svg+xml"}.get(path.suffix)
             content=path.read_bytes()
-            if path.name=="index.html": content=content.replace("EGC Launcher · ElGatoCarioca</title>".encode(),(title+"</title>").encode())
+            if path.name=="index.html": content=content.replace("EGC Launcher Â· ElGatoCarioca</title>".encode(),(title+"</title>").encode())
             return self.send(content,kind=kind or mimetypes.guess_type(path.name)[0] or "application/octet-stream")
         def do_POST(self):
             if not self.authorized() or self.headers.get("Origin")!=ORIGIN or self.headers.get("Content-Type","").split(";")[0]!="application/json": return self.send({},403)
             try: self.send(app.api(self.path.removeprefix("/api/"),self.payload()))
             except PermissionError as e: self.send({"error":str(e)},403)
-            except Exception as e: self.send({"error":str(e) or "Falha na operação."},400)
+            except Exception as e: self.send({"error":str(e) or "Falha na operaÃ§Ã£o."},400)
     try:
         server=LocalServer(('127.0.0.1',PORT),Handler)
     except OSError as exc:

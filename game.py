@@ -100,6 +100,8 @@ def parallel_ranges(url,part,meta,size,etag,progress):
             except BaseException as exc:
                 failure=exc;stop.set()
                 for task in pending: task.cancel()
+        # Store only the contiguous prefix, so the ordinary Range resume is valid.
+        # Do not preserve ranges from a failed/invalid entity unless each was validated.
         save(meta,{'url':url,'etag':etag})
         with part.open('wb') as out:
             for i,piece in enumerate(pieces):
@@ -113,6 +115,7 @@ def parallel_ranges(url,part,meta,size,etag,progress):
         return True
 
 def download(url, dest, expected, algorithm, progress, limit=2*1024**3, *, allow_parallel=True):
+    # The partial file is scoped to the expected digest, never trusted without full verification.
     if not re.fullmatch(r'[a-fA-F0-9]{%d}' % (hashlib.new(algorithm).digest_size*2), expected):
         raise ValueError("Hash do download inválido.")
     dest.parent.mkdir(parents=True,exist_ok=True)
@@ -169,6 +172,7 @@ def download(url, dest, expected, algorithm, progress, limit=2*1024**3, *, allow
                     part.unlink(missing_ok=True);meta.unlink(missing_ok=True)
                     raise ValueError('A integridade do download não confere. Verifique o SHA-256.')
                 os.replace(part,dest);meta.unlink(missing_ok=True);return
+            # A limited or incompatible CDN must not prevent the usual download.
             return download(url,dest,expected,algorithm,progress,limit,allow_parallel=False)
         save(meta,{'url':url,'etag':etag})
         received=offset; progress(received,size)
@@ -260,6 +264,8 @@ def prepare_pack(archive,stage,mc_version,report):
     return (loaders[key],deps[key]) if key else None,sorted(paths)
 
 def ensure_runtime(mc, runtime_dir, minecraft, loader, callbacks, repair=False):
+    # One shared runtime per launcher slot, independent from each modpack's game directory.
+    # The library checks existing assets/libraries and repairs missing files.
     runtime_dir=Path(runtime_dir)
     runtime_dir.mkdir(parents=True, exist_ok=True)
     runtime=str(runtime_dir)
@@ -273,26 +279,15 @@ def ensure_runtime(mc, runtime_dir, minecraft, loader, callbacks, repair=False):
     if not isinstance(known,dict): known={}
     version=known.get(key)
     if not repair and isinstance(version,str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._+-]{0,180}',version) and (runtime_dir/'versions'/version/(version+'.json')).is_file():
+        # Use the existing loader profile, rather than executing the loader installer again.
         try:
             mc.install.install_minecraft_version(version,runtime,callback=callbacks)
             return version
         except InterruptedError: raise
         except Exception:
-            pass
-    mc.install.install_minecraft_version(minecraft,runtime,callback=callbacks)
-    java=mc.runtime.get_executable_path(minecraft,runtime)
-    if isinstance(java,(str,Path)):
-        p=Path(java)
-        if p.name.lower()=='javaw.exe' and p.with_name('java.exe').is_file():
-            java=str(p.with_name('java.exe'))
-    if not (isinstance(java,(str,Path)) and Path(java).is_file()) and (runtime_dir/'runtime').is_dir():
-        found=next((runtime_dir/'runtime').rglob('java.exe' if os.name=='nt' else 'java'),None)
-        if found: java=str(found)
+            pass  # repair via the official loader installer
     from minecraft_launcher_lib.mod_loader import get_mod_loader
-    kwargs={'loader_version':loader[1],'callback':callbacks}
-    if isinstance(java,(str,Path)) and Path(java).is_file():
-        kwargs['java']=str(java)
-    version=get_mod_loader(loader[0]).install(minecraft,runtime,**kwargs)
+    version=get_mod_loader(loader[0]).install(minecraft,runtime,loader_version=loader[1],callback=callbacks)
     known[key]=version
     save(cache,known)
     return version
@@ -313,6 +308,114 @@ def instance_status(item,slot=1):
         return True,old.get("signature")!=instance_signature(item)
     except (ValueError,OSError,AttributeError): return False,False
 
+
+def delta_zip(url,archive,previous,expected,progress):
+    """Rebuild the exact new archive from cached compressed data and HTTP ranges.
+    The catalog SHA-256 is authoritative. No partial ZIP is ever installed.
+    """
+    if not previous.is_file() or archive.exists() or previous==archive:return False
+    if not re.fullmatch('[a-fA-F0-9]{64}',expected):return False
+    limit=2*1024**3
+    def request(spec):
+        return urlopen(Request(https(url),headers={'Accept-Encoding':'identity','Range':'bytes='+spec,'User-Agent':'EGC-Launcher'}),timeout=30)
+    def stream(src,out,n):
+        while n>0:
+            b=src.read(min(n,1024**2))
+            if not b:raise ValueError('Intervalo incompleto.')
+            out.write(b)
+            n-=len(b)
+    try:
+        with request('-262144') as r:
+            m=re.fullmatch(r'bytes (\d+)-(\d+)/(\d+)',r.headers.get('Content-Range',''))
+            if r.status!=206 or not m:return False
+            start,end,size=map(int,m.groups())
+            if not 0<=start<=end==size-1 or size>limit or size-start>262144:return False
+            tail=r.read(size-start)
+            if len(tail)!=size-start:return False
+        def fetch(out,lo,hi):
+            if hi<=lo:return
+            with request(f'{lo}-{hi-1}') as r:
+                if r.status!=206 or r.headers.get('Content-Range')!=f'bytes {lo}-{hi-1}/{size}':raise ValueError('Range indisponível.')
+                out.seek(lo)
+                stream(r,out,hi-lo)
+        # Read the central directory before requesting any file payloads.
+        pos=tail.rfind(b'PK\x05\x06')
+        if pos<0 or pos+22>len(tail):return False
+        directory_length,directory=struct.unpack_from('<II',tail,pos+12)
+        if directory_length>16*1024**2 or directory+directory_length!=start+pos:return False
+        with tempfile.NamedTemporaryFile(dir=archive.parent,delete=False) as out:
+            tmp=Path(out.name)
+        try:
+            with tmp.open('w+b') as out,previous.open('rb') as cached:
+                out.seek(start)
+                out.write(tail)
+                fetch(out,directory,start)
+                with zipfile.ZipFile(out) as new,zipfile.ZipFile(cached) as old:
+                    files=sorted(new.infolist(),key=lambda x:x.header_offset)
+                    if not files or len(files)>65000:return False
+                    reuse=[]
+                    for i,f in enumerate(files):
+                        offset=f.header_offset
+                        until=files[i+1].header_offset if i+1<len(files) else directory
+                        if not 0<=offset<until<=directory:return False
+                        if f.compress_size<16384 or offset>=start:continue
+                        try:g=old.getinfo(f.filename)
+                        except KeyError:continue
+                        if (g.CRC,g.compress_size,g.file_size,g.compress_type,g.flag_bits)!=(f.CRC,f.compress_size,f.file_size,f.compress_type,f.flag_bits):continue
+                        if (f.flag_bits&1) or g.extra!=f.extra:continue
+                        cached.seek(g.header_offset)
+                        header=cached.read(30)
+                        if header[:4]!=b'PK\x03\x04':continue
+                        n,k=struct.unpack_from('<HH',header,26)
+                        length=30+n+k+f.compress_size
+                        if until-offset-length not in ((12,16) if f.flag_bits&8 else (0,)):continue
+                        # Include data descriptors, retaining original timestamps from extended headers.
+                        length=until-offset
+                        # Timestamps commonly change when administrators re-export.
+                        y,month,day,h,minute,sec=f.date_time
+                        stamp=struct.pack('<HH',h*2048+minute*32+sec//2,(y-1980)*512+month*32+day)
+                        reuse.append((offset,min(until,start),g.header_offset,stamp))
+                # Bound HTTP round trips on packs with many small, changed files.
+                cursor=0
+                gaps=[]
+                for lo,hi,_,_ in reuse:
+                    if cursor<lo:gaps.append((cursor,lo))
+                    cursor=hi
+                if cursor<start:gaps.append((cursor,start))
+                # Merge the least expensive gaps to keep the request count bounded.
+                if len(gaps)>48:
+                    keep=set(sorted(range(1,len(gaps)),key=lambda i:gaps[i][0]-gaps[i-1][1],reverse=True)[:47])
+                    compact=[gaps[0]]
+                    for i,(a,b) in enumerate(gaps[1:],1):
+                        if i in keep:compact.append((a,b))
+                        else:compact[-1]=(compact[-1][0],b)
+                    gaps=compact
+                if sum(b-a for a,b in gaps)>start*.8:return False
+                for lo,hi,source,stamp in reuse:
+                    cached.seek(source)
+                    out.seek(lo)
+                    stream(cached,out,hi-lo)
+                    if hi>lo+10:
+                        out.seek(lo+10)
+                        out.write(stamp[:hi-lo-10])
+                total=sum(b-a for a,b in gaps)+size-min(start,directory)
+                done=size-min(start,directory)
+                progress(done,total)
+                for a,b in gaps:
+                    fetch(out,a,b)
+                    done+=b-a
+                    progress(done,total)
+                out.seek(0)
+                sha=hashlib.sha256()
+                for block in iter(lambda:out.read(1024*1024),b''):sha.update(block)
+                if sha.hexdigest()!=expected.lower():return False
+            os.replace(tmp,archive)
+            return True
+        finally:tmp.unlink(missing_ok=True)
+    except InterruptedError:raise
+    except (OSError,HTTPException,ValueError,zipfile.BadZipFile,struct.error,OverflowError,EOFError):
+        return False
+
 def install(item,report,slot=1,repair=False):
     mc=engine()
     base=DATA/("instances" if slot==1 else "instances-2")/slug(item["id"])
@@ -329,6 +432,7 @@ def install(item,report,slot=1,repair=False):
             return game,old["version"],False
         except InterruptedError: raise
         except Exception:
+            # If a custom loader cannot be repaired directly, rebuild the instance normally.
             pass
     if stage.exists(): shutil.rmtree(stage)
     if backup.exists(): shutil.rmtree(backup)
@@ -356,7 +460,16 @@ def install(item,report,slot=1,repair=False):
                 text+=f" · {rate/1048576:.2f} MiB/s"
                 if b:text+=f" · ~{int((b-a)/rate)} s restantes"
             report(text,45*a/b if b else None)
-        for attempt in range(3):
+        previous=old.get('signature') or []
+        reused=False
+        if len(previous)>=4 and re.fullmatch('[a-fA-F0-9]{64}',str(previous[3])):
+            cached=base/(previous[3].lower()+'.archive')
+            if cached.is_file() and cached!=archive and not archive.exists():
+                report('Comparando arquivos do modpack',None)
+                reused=delta_zip(item['url'],archive,cached,item['sha256'],pack_progress)
+                if reused:report('Atualização incremental verificada',45)
+                else:report('Verificando pacote completo',None)
+        for attempt in range(0 if reused else 3):
             try:
                 download(item['url'],archive,item['sha256'],"sha256",pack_progress)
                 break
@@ -392,6 +505,7 @@ def install(item,report,slot=1,repair=False):
         if backup.exists(): backup.rename(game)
         raise
     if backup.exists(): shutil.rmtree(backup)
+    # Keep the last verified pack for repair; discard obsolete managed archives only.
     if archive:
         for old_archive in base.glob('*.archive'):
             if old_archive!=archive and re.fullmatch(r'[a-f0-9]{64}\.archive',old_archive.name):
@@ -400,6 +514,7 @@ def install(item,report,slot=1,repair=False):
     return game,version,True
 
 def verify_entitlement(token,uuid):
+    # Não confiar em dados de perfil enviados pelo cliente; consultar Minecraft Services.
     def query(path):
         req=Request("https://api.minecraftservices.com/"+path,headers={"Authorization":"Bearer "+token,"User-Agent":"EGC-Launcher"})
         try:
@@ -495,3 +610,4 @@ def ping(raw):
             d=json.loads(stream.read(size))
             return {"status":"Online","online":d["players"]["online"],"max":d["players"]["max"],"version":str(d["version"]["name"])[:80]}
     except (OSError,EOFError,ValueError,KeyError): return {"status":"Offline"}
+

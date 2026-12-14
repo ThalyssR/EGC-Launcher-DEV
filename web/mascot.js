@@ -28,7 +28,7 @@ const pigScene=(()=>{
  function smoke(x,y){
   for(let i=0;i<7;i++)particles.push({x:x+(Math.random()-.5)*12,y,dx:(Math.random()-.5)*18,dy:-18-Math.random()*23,life:.4+Math.random()*.35,color:'#cabfb8',size:3+Math.random()*4,smoke:true});
  }
- function chomp(){if(!$('uiSounds').checked||!Number($('effectsVolume').value))return;const audio=new Audio('/audio/arrow/eat');audio.volume=Number($('effectsVolume').value)/100;audio.play().catch(()=>{try{const a=new AudioContext(),buf=a.createBuffer(1,a.sampleRate*.11,a.sampleRate),samples=buf.getChannelData(0);for(let i=0;i<samples.length;i++)samples[i]=(Math.random()-.5)*Math.pow(1-i/samples.length,3)*audio.volume*.4;const node=a.createBufferSource();node.buffer=buf;node.connect(a.destination);node.onended=()=>a.close();node.start()}catch{}})}
+ function chomp(){if(!egcScenes()||!egcAudible())return;if(!$('uiSounds').checked||!Number($('effectsVolume').value))return;const audio=egcEffectAudio('/audio/arrow/eat');audio.volume=Number($('effectsVolume').value)/100;audio.play().catch(()=>{if(!egcScenes()||!egcAudible())return;try{const a=new AudioContext(),buf=a.createBuffer(1,a.sampleRate*.11,a.sampleRate),samples=buf.getChannelData(0);for(let i=0;i<samples.length;i++)samples[i]=(Math.random()-.5)*Math.pow(1-i/samples.length,3)*audio.volume*.4;const node=a.createBufferSource();node.buffer=buf;node.connect(a.destination);node.onended=()=>a.close();node.start()}catch{}})}
  const arena=document.querySelector('.entryArt');
  const pos={x:0,y:0,z:0,vx:0,vy:0,vz:0},food=[],clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
  let aim=null,drag=null,yaw=2.45,stride=0,speed=0,chew=0,scale=4,hit=null,impact=0,landingTime=1,airWeight=0,tilt=0;
@@ -38,7 +38,7 @@ const pigScene=(()=>{
  let block=40,peak=0,hurt=0,perched=false;
  function damage(){
   hurt=.32;
-  if($('uiSounds').checked){const sound=new Audio('terrain/pigHit.ogg');sound.volume=Number($('effectsVolume').value)/100;sound.play().catch(()=>{})}
+  if($('uiSounds').checked){const sound=egcEffectAudio('terrain/pigHit.ogg');sound.volume=Number($('effectsVolume').value)/100;sound.play().catch(()=>{})}
  }
  const overPig=(x,y)=>hit&&x>=hit.l&&x<=hit.r&&y>=hit.t&&y<=hit.b;
  arena.addEventListener('contextmenu',e=>{
@@ -53,7 +53,7 @@ const pigScene=(()=>{
  }
  function oink(){
   if(!$('uiSounds').checked||!Number($('effectsVolume').value))return;
-  oinkAudio??=new Audio('terrain/oink.ogg');oinkAudio.volume=Number($('effectsVolume').value)/100;
+  oinkAudio??=egcEffectAudio('terrain/oink.ogg');oinkAudio.volume=Number($('effectsVolume').value)/100;
   oinkAudio.currentTime=0;oinkAudio.play().catch(()=>{});
  }
  arena.onpointerdown=e=>{

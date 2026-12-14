@@ -7,14 +7,23 @@ window.egcChicken=(()=>{
  const reduce=matchMedia('(prefers-reduced-motion: reduce)');
  let last=0,until=Date.now()+600000,chat=0,nextChat=0,spoken=0,angry=false,eggAt=-Infinity,eggX=0;
  const flock=[];
+ let refillAt=Number(localStorage.getItem('egc.flock.refill'))||0;
+ function cleanup(){
+  const now=performance.now();
+  for(let i=flock.length-1;i>=0;i--)if(Number.isFinite(flock[i].dead)&&now-flock[i].dead>=5000)flock.splice(i,1);
+  if(!flock.length&&Date.now()>=refillAt){
+   spawn(0);until=Date.now()+600000;refillAt=0;localStorage.removeItem('egc.flock.refill')
+  }
+ }
  function spawn(x,born=-Infinity){
   flock.push({x,born,dead:-Infinity,panic:0,change:0,yaw:.5,target:x,stride:0,step:0,peck:0})
  }
- spawn(0);
+ cleanup();
  function eggs(){
+  if(!egcScenes()||document.hidden||!document.hasFocus()||canvas.hidden)return;
   const now=Date.now();if(now<until)return;
   const count=1+Math.floor((now-until)/600000);until+=count*600000;
-  const hen=flock.find(b=>performance.now()-b.dead>=10000);
+  const hen=flock.find(b=>!Number.isFinite(b.dead)&&b.born<=performance.now());
   if(!hen)return;
   eggAt=performance.now();eggX=hen.x;sound('plop');
   for(let n=0;n<Math.min(count,6);n++){
@@ -28,16 +37,21 @@ window.egcChicken=(()=>{
   const r=canvas.getBoundingClientRect(),t=performance.now();
   const distance=b=>Math.hypot(px-r.left-b.x,py-r.top-87);
   for(const b of [...flock].sort((a,b)=>distance(a)-distance(b))){
-   if(t-b.dead<10000||t<b.born||distance(b)>(bomb?84:33))continue;
+   if(Number.isFinite(b.dead)||t<b.born||distance(b)>(bomb?84:33))continue;
    chat=0;sound(Math.random()<.5?'hurt1':'hurt2');
-   if(bomb){b.dead=t;b.panic=0}
+   if(bomb){
+     b.dead=t;b.panic=0;
+     if(flock.every(h=>Number.isFinite(h.dead))){
+      refillAt=Date.now()+300000;eggAt=-Infinity;localStorage.setItem('egc.flock.refill',String(refillAt))
+     }
+    }
    else{b.panic=t+2400;b.change=0;break}
   }
  }
  function sprite(img,x,y,size){if(img.naturalWidth)g.drawImage(img,Math.round(x-size/2),Math.round(y-size/2),size,size)}
  function bird(b,t,dt,pair,left,right){
   const age=(t-b.dead)/1000;
-  if(age<10){
+  if(Number.isFinite(b.dead)){
    smoke(g,b.x,89,age);
    if(age<5)for(const [img,sign] of [[meat,1],[feather,-1]]){
     const u=Math.min(1,age*2);sprite(img,b.x+sign*17*u,98-26*Math.sin(u*Math.PI)+Math.sin(age*4+sign)*2,24)
@@ -67,15 +81,17 @@ window.egcChicken=(()=>{
  function frame(t){
   requestAnimationFrame(frame);if(t-last<32)return;
   const dt=Math.min(.07,(t-last)/1000);last=t;
-  canvas.hidden=view!=='instance'||!$('entry').hidden||!!document.querySelector('dialog[open]')||!shelf.getClientRects().length;
+  canvas.hidden=!egcScenes()||view!=='instance'||!$('entry').hidden||!!document.querySelector('dialog[open]')||!shelf.getClientRects().length;
   if(canvas.hidden||!skin.naturalWidth)return;
+  cleanup();
+  if(!flock.length){g.clearRect(0,0,canvas.width,canvas.height);return}
   eggs();
   const r=shelf.getBoundingClientRect(),left=Math.min(240,r.width*.37),right=Math.max(left,r.width-130);
   if(!flock[0].x)flock[0].x=r.width*.55;
   if(canvas.width!==Math.round(r.width)||canvas.height!==132){canvas.width=Math.round(r.width);canvas.height=132}
   canvas.style.left=Math.round(r.left)+'px';canvas.style.top=Math.round(r.top-110)+'px';
   g.clearRect(0,0,canvas.width,132);g.imageSmoothingEnabled=false;
-  if(flock.length>1&&t>nextChat&&flock.slice(0,2).every(b=>t>b.born+1500&&t>b.panic&&t>b.dead+10000)){
+  if(flock.length>1&&t>nextChat&&flock.slice(0,2).every(b=>t>b.born+1500&&t>b.panic&&!Number.isFinite(b.dead))){
    chat=t+5200;nextChat=t+22000+Math.random()*35000;spoken=0;angry=Math.random()<.35
   }
   const pair=chat>t?{x:(left+right)/2}:null;

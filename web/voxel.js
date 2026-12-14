@@ -3,13 +3,13 @@ const voxel=(()=>{
  const cache={};
  function tex(name){if(!cache[name]){const i=new Image();i.src='terrain/'+name+'.png';cache[name]=i}return cache[name]}
  function sound(name,gain=1,seconds=0){
-  if(document.hidden||!$('uiSounds')?.checked||!Number($('effectsVolume').value))return;
-  const audio=new Audio('terrain/'+name+'.ogg');
+  if(!egcScenes()||!egcAudible()||!$('uiSounds')?.checked||!Number($('effectsVolume').value))return;
+  const audio=egcEffectAudio('terrain/'+name+'.ogg');
   let timer;
   const stop=()=>{clearInterval(timer);audio.pause()};
   function volume(){
    const t=audio.currentTime;
-   if(document.hidden||!$('uiSounds').checked||(seconds&&t>=seconds)){stop();return}
+   if(!egcScenes()||!egcAudible()||!$('uiSounds').checked||(seconds&&t>=seconds)){stop();return}
    const tail=seconds?Math.min(1,(seconds-t)/.16):1;
    audio.volume=Math.min(1,gain*Number($('effectsVolume').value)/100)*Math.min(1,.12+t/.055)*tail
   }

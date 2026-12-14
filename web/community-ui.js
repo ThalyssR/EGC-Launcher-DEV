@@ -56,6 +56,18 @@ function packButtons(where){
 }
 function replaceChanged(el,html){if(el.dataset.mark===html)return;el.dataset.mark=html;el.innerHTML=html}
 window.communityRenderPacks=()=>{const html=packButtons();replaceChanged($('packs'),html);replaceChanged($('packCarousel'),html||'<p>Nenhuma instância publicada.</p>');for(const id of ['railPrev','railNext'])$(id).hidden=packs.length<=5;setSlides()};
+function showGallery(rows,index=0){
+ const m=rows[index],src=safeMedia(m.src);
+ if(!src)return;
+ const trailer=m.kind==='youtube',video=m.kind==='video';
+ const media=trailer?'<button id="watchTrailer" class="primary">▶ Assistir no YouTube ↗</button>':video?'<video controls playsinline preload="metadata" src="'+esc(src)+'"></video>':'<img alt="Foto '+(index+1)+'" src="'+esc(src)+'">';
+ dialog('<section class="egcGallery"><div class="galleryFrame">'+media+'</div><nav class="pages"><button id="prevMedia" aria-label="Anterior">‹</button><span>'+(trailer?'YouTube':video?'Vídeo':'Foto')+' · '+(index+1)+' / '+rows.length+'</span><button id="nextMedia" aria-label="Próxima">›</button></nav></section>');
+ $('prevMedia').onclick=()=>showGallery(rows,(index+rows.length-1)%rows.length);
+ $('nextMedia').onclick=()=>showGallery(rows,(index+1)%rows.length);
+ $('prevMedia').disabled=$('nextMedia').disabled=rows.length===1;
+ if(trailer)$('watchTrailer').onclick=action(()=>api('open-link',{url:src}));
+}
+$('dialog').addEventListener('close',()=>{$('dialogBody').querySelectorAll('video').forEach(v=>{v.pause();v.removeAttribute('src');v.load()})});
 window.communityRenderInstance=p=>{
  $('instanceTitle').textContent=p.name;const t=$('instanceTitle');t.className=p.titleEffect==='gradient'?'gradientTitle':p.titleEffect==='rainbow'?'rainbowTitle':'';t.style.setProperty('--title1',validColor(p.titleColor1,'#b6ed7a'));t.style.setProperty('--title2',validColor(p.titleColor2,'#69b9ed'));
  const ico=$('titleIcon'),u=safeMedia(p.titleIcon);ico.hidden=!u;if(u)ico.src=u;
@@ -64,8 +76,10 @@ window.communityRenderInstance=p=>{
  if(media.getAttribute('src')!==src)media.src=src;if(!video&&vid.hasAttribute('src')){vid.removeAttribute('src');vid.load()}
  media.style.clipPath='inset('+['Top','Right','Bottom','Left'].map(k=>Math.min(45,Math.max(0,Number(p['crop'+k])||0))+'%').join(' ')+')';media.style.objectFit=p.wallpaperFit==='cover'?'cover':'contain';media.style.transform='scale('+Math.min(2.5,Math.max(.25,(p.wallpaperZoom||100)/100))+')';media.style.transformOrigin=(p.wallpaperX??50)+'% '+(p.wallpaperY??50)+'%';media.parentElement.style.setProperty('background',validColor(p.wallpaperBackground,'#17161c'),'important');media.style.objectPosition=(p.wallpaperX??50)+'% '+(p.wallpaperY??50)+'%';
  $('format').textContent=p.tag1||(p.url?'MODPACK':'VANILLA');$('gameVersion').textContent=p.tag2||'JAVA '+p.minecraft;
+ const gallery=(p.gallery||[]).filter(m=>safeMedia(m.src));
  const notes=editorialItems.filter(n=>n.kind==='note'&&n.packId===p.id);
  if(p.log)notes.push({title:'Edição '+p.release,body:p.log,media:p.wallpaperType==='video'?'':p.wallpaper});
+ if(gallery.length)notes.unshift({gallery:true,title:'Galeria · '+gallery.length,media:gallery.find(m=>m.kind==='image')?.src||p.wallpaper});
  const layout=$('library');
  for(const [selector,key] of [['.instanceHeading','titleAlign'],['#description','descriptionAlign'],['.heroActions','buttonsAlign']]){
   const value=p[key],style=layout.querySelector(selector).style;
@@ -78,7 +92,7 @@ window.communityRenderInstance=p=>{
  layout.style.setProperty('--profile-size',Math.max(20,Math.min(34,p.profileWidth||24))+'%');
  layout.style.setProperty('--avatar-scale',Math.max(.8,Math.min(1.4,(p.avatarScale||115)/100)));
  const host=$('noteCards');replaceChanged(host,notes.map((n,i)=>'<button class="noteCard" data-note="'+i+'"><img loading="lazy" draggable="false" alt="" src="'+esc((n.mediaType!=='video'&&safeMedia(n.media))||'forest.jpg')+'"><b>'+esc(n.title)+'</b><span>↗</span></button>').join('')||'<p>Nenhuma nota publicada.</p>');
- host.onclick=e=>{const b=e.target.closest('[data-note]');if(b)readNote(notes[b.dataset.note])};
+ host.onclick=e=>{const b=e.target.closest('[data-note]');if(b){const n=notes[b.dataset.note];if(n.gallery)showGallery(gallery);else readNote(n)}};
 };
 function drag(el,axis,swipe){
  let start=null,offset=0,moved=false;

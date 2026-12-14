@@ -6,7 +6,7 @@
  let active=false;
  document.addEventListener('contextmenu',e=>{
   if(e.target.closest('.entryArt,input,textarea,select,dialog,[contenteditable]')||document.querySelector('dialog[open]'))return;
-  e.preventDefault();if(active||document.hidden)return;
+  e.preventDefault();if(!egcScenes()||active||document.hidden)return;
   const play=e.target.closest('#play,.worldPlay'),packId=selected,world=play?.dataset.id;
   const canPlay=()=>play&&!play.disabled&&play.getClientRects().length&&['idle','error'].includes(state?.job.phase)&&(play.id==='play'?selected===packId:play.dataset.id===world);
   if(matchMedia('(prefers-reduced-motion: reduce)').matches){if(canPlay())play.click();return}

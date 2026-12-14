@@ -181,7 +181,7 @@ const egcAvatar=(()=>{
  function resetLook(){state.lookX=state.lookY=0;wake();}
  document.addEventListener('pointermove',e=>look(e.clientX,e.clientY),{passive:true});
  document.addEventListener('pointerleave',resetLook);window.addEventListener('blur',resetLook);window.addEventListener('resize',wake);document.addEventListener('visibilitychange',wake);
- function throwSnow(x,y){
+ function throwSnow(x,y){if(!egcScenes())return;
   if(!visible()||reduced.matches||state.shot&&performance.now()-state.shot.start<650||state.snow&&performance.now()-state.snow.start<400)return;
   const snow={start:performance.now(),origin:null};state.snow=snow;look(x,y);wake();window.egcPrimeArrowAudio?.();item('snowball');
   setTimeout(()=>{
@@ -202,7 +202,7 @@ const egcAvatar=(()=>{
  preload();item('tnt');
  function arrowNode(){const e=document.createElement('div');e.className='egcFlyingArrow';e.setAttribute('aria-hidden','true');e.innerHTML='<svg viewBox="0 0 58 14" xmlns="http://www.w3.org/2000/svg"><path fill="#b3b8ac" d="M45 4h5V2l8 5-8 5v-2h-5z"/><path fill="#936238" d="M5 6h44v2H5z"/><path fill="#e8e4d6" d="M1 1h10l7 5H5zm0 12h10l7-5H5z"/><path fill="#5c4029" d="M13 8h35v1H13z"/></svg>';document.body.append(e);return e;}
  function place(e,x,y,a){e.style.left=x+'px';e.style.top=y+'px';e.style.transform=`translate(-100%,-50%) rotate(${a}rad)`;}
- async function shoot(button){
+ async function shoot(button){if(!egcScenes())return;
   if(!visible()||reduced.matches||!button.getClientRects().length)return Promise.resolve();
   const r=button.getBoundingClientRect(),fx=.18+Math.random()*.7,fy=.22+Math.random()*.56,target={x:r.left+r.width*fx,y:r.top+r.height*fy};look(target.x,target.y);
   if(!visible()||!button.isConnected)return;const shot={start:performance.now(),origin:null,target,textured:['bow','bow_pulling_0','bow_pulling_1','bow_pulling_2'].every(name=>readyItem(item(name)))};state.shot=shot;wake();window.egcPrimeArrowAudio?.();

@@ -2,6 +2,27 @@
     const toggle = document.getElementById("uiSounds");
     const key = "egc.interfaceSounds";
     let context;
+    const scenes=document.getElementById('sceneEffects');
+    scenes.checked=localStorage.getItem('egc.scenes')!=='off';
+    window.egcScenes=()=>scenes.checked;
+    window.egcAudible=()=>!document.hidden&&document.hasFocus()&&toggle.checked;
+    const playing=new Set();
+    window.egcEffectAudio=url=>{
+        const a=new Audio(url);
+        a.onplay=()=>{if(!egcAudible()||!egcScenes())a.pause();else playing.add(a)};
+        a.onpause=()=>playing.delete(a);
+        return a;
+    };
+    function quiet(){
+        for(const a of playing)a.pause();
+        playing.clear();
+        document.querySelectorAll('video:not([muted])').forEach(video=>video.pause());
+        if(context){const old=context;context=null;old.close().catch(()=>{});lastClick=-Infinity}
+    }
+    window.addEventListener('blur',quiet);
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)quiet()});
+    scenes.onchange=()=>{localStorage.setItem('egc.scenes',scenes.checked?'on':'off');if(!scenes.checked)quiet()};
+    toggle.addEventListener('change',()=>{if(!egcScenes()||!egcAudible())quiet()});
     const slider=document.getElementById('effectsVolume'), output=document.getElementById('effectsVolumeOut');
     let level=Math.max(0,Math.min(100,Number(localStorage.getItem('egc.effectsVolume')??25)||0));
     slider.value=level;output.value=level+'%';slider.oninput=()=>{level=Number(slider.value);output.value=level+'%';localStorage.setItem('egc.effectsVolume',String(level));};
@@ -25,7 +46,7 @@
     }
 
     async function play(selection) {
-        if (!toggle.checked || document.hidden || performance.now() - lastClick < 65) return;
+        if (!egcAudible() || performance.now() - lastClick < 65) return;
         lastClick = performance.now();
         try {
             context ??= new AudioContext();
@@ -39,12 +60,12 @@
 
     const arrowBuffers={};
     window.egcPrimeArrowAudio=()=>{
-        if(!toggle.checked)return;
+        if(!egcScenes()||!egcAudible())return;
         try{context??=new AudioContext();context.resume().catch(()=>{});for(const event of ['shoot','hit','snow','snowhit','explode','fuse','break'])if(!arrowBuffers[event])arrowBuffers[event]=fetch(['break','fuse','explode'].includes(event)?'terrain/'+event+'.ogg':'/audio/arrow/'+event).then(r=>{if(!r.ok)throw Error();return r.arrayBuffer()}).then(raw=>context.decodeAudioData(raw)).catch(()=>null);}catch{}
     };
     window.egcArrowSound=async event=>{
-        if(!toggle.checked||!context||!level)return;
-        try{const b=await arrowBuffers[event];if(!toggle.checked||context.state!=='running')return;if(b){const source=context.createBufferSource(),gain=context.createGain();source.buffer=b;gain.gain.value=.25*factor();source.connect(gain).connect(context.destination);source.start();}else{const now=context.currentTime;note(now,['shoot','snow'].includes(event)?370:155,['shoot','snow'].includes(event)?.12:.075,.045);}}catch{}
+        if(!egcScenes()||!egcAudible()||!context||!level)return;
+        try{const b=await arrowBuffers[event];if(!egcScenes()||!egcAudible()||context.state!=='running')return;if(b){const source=context.createBufferSource(),gain=context.createGain();source.buffer=b;gain.gain.value=.25*factor();source.connect(gain).connect(context.destination);source.start();}else{const now=context.currentTime;note(now,['shoot','snow'].includes(event)?370:155,['shoot','snow'].includes(event)?.12:.075,.045);}}catch{}
     };
     document.addEventListener("click", event => {
         if (!event.isTrusted) return;

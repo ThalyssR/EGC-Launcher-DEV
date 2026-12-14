@@ -30,7 +30,7 @@ function selectPane(id){for(const b of $('settingsTabs').children){const active=
 function selectSocial(id){for(const b of $('socialTabs').children){const active=b.dataset.socialTab===id;$(b.dataset.socialTab).hidden=!active;b.classList.toggle('active',active)}}
 for(const b of $('settingsTabs').children)b.onclick=()=>selectPane(b.dataset.pane);
 for(const b of $('socialTabs').children)b.onclick=()=>selectSocial(b.dataset.socialTab);
-selectPane('general');selectSocial('contacts');
+selectPane('general');selectSocial('group');
 $('micX').onclick=()=>$('micConsent').close();
 function entryFields(mode){
  entryMode=mode;const registering=mode==='register',recovering=mode==='recover';
@@ -122,7 +122,7 @@ $('blockedUsers').onclick=action(async()=>{const rows=await api('hub/blocked');f
 $('inviteFriends').onclick=()=>{
  const rows=(social?.friends||[]).filter(f=>f.accepted&&!social.members.some(m=>m.id===f.id));let query='';
  function show(page){const filtered=rows.filter(f=>(f.name+' '+f.id).toLowerCase().includes(query));listPage('inviteList',filtered,4,page,f=>'<div class="friendRow"><b>'+esc(f.name)+'</b>'+btn('Convidar','invite',f.id)+'</div>',show,'Nenhum amigo disponível.')}
- dialog('<h2>Convidar ao grupo</h2><input id="inviteQuery" placeholder="Nome ou ID" aria-label="Pesquisar amigo"><div id="inviteList"></div>');$('inviteQuery').oninput=e=>{query=e.target.value.trim().toLowerCase();show(0)};show(0);
+ dialog('<h2>Convidar ao grupo</h2><input id="inviteQuery" placeholder="Nome ou ID" aria-label="Pesquisar amigo"><div id="inviteList"></div>');$('inviteQuery').oninput=e=>{query=e.target.value.trim().replace(/^(?:id\s*:\s*|#)/i,'').toLowerCase();show(0)};show(0);
 };
 function closeChat(){chatTicket++;chatFriend=null;chatBatch=[];chatHistory=[];chatPage=0;$('chatRows').replaceChildren();$('chatText').value='';$('chatDock').hidden=true}
 function openChat(f){closeChat();chatFriend=f;$('chatDock').hidden=false;$('chatContent').hidden=false;$('foldChat').textContent=f.name;$('foldChat').setAttribute('aria-expanded','true');chatRevision=f.lastMessage??social.chatRevision;loadChat().catch(fail);$('chatText').focus()}
@@ -153,10 +153,25 @@ $('chatForm').onsubmit=action(async e=>{e.preventDefault();if(!chatFriend)return
 $('chooseSkin').onclick=action(()=>openSkinInventory());
 
 $('friendForm').onsubmit=action(async e=>{
- e.preventDefault();const query=$('friendTarget').value.trim(),results=await api('hub/search',{query});
+ e.preventDefault();const query=$('friendTarget').value.trim().replace(/^(?:id\s*:\s*|#)/i,'').trim();
+ if(!/^[a-z0-9_]{2,16}$/i.test(query))throw Error('Confira o nome ou ID EGC.');
+ const owner=state.socialId;
+ let results;
+ try{results=await api('hub/search',{query})}
+ catch(err){
+  if(owner!==state.socialId)return;
+  if(!/rota social indisponível|operação desconhecida|pesquisa indisponível/i.test(err.message))throw err;
+  const known=social?.friends.find(f=>[f.id,f.name].some(v=>v.toLowerCase()===query.toLowerCase()));
+  if(known)results=[known];
+  else return confirmEGC('Enviar pedido de amizade?',query+' · Use o nome completo ou ID exato. A pesquisa está indisponível.',async()=>{
+   if(owner!==state.socialId)return;
+   await socialAction('friend',query);close();$('friendTarget').value='';selectSocial('requests');notice('Pedido processado. Confira a aba Pedidos.');
+  });
+ }
+ if(owner!==state.socialId)return;
  function show(page){dialog('<h2>Pesquisar jogador</h2><p>'+esc(query)+'</p><div id="searchRows"></div>');listPage('searchRows',results,4,page,r=>{
  const f=social?.friends.find(f=>f.id===r.id);
- return '<div class="friendRow"><div><b>'+esc(r.name)+'</b><small>'+esc(r.id)+'</small></div>'+(f?'<small>'+(f.accepted?'Amigo':f.incoming?'Pedido recebido':'Pedido enviado')+'</small>':'<button class="secondary" data-add-player="'+esc(r.id)+'">Adicionar</button>')+'</div>';
+ return '<div class="friendRow"><div><b>'+esc(r.name)+'</b><small>'+esc(r.id)+'</small></div>'+(f?'<small>'+(f.accepted?'Amigo':f.incoming?'Pedido recebido':'Pedido enviado')+'</small>'+(f.accepted&&social.party===social.id&&!social.members.some(m=>m.id===f.id)?btn('Convidar','invite',f.id):''):'<button class="secondary" data-add-player="'+esc(r.id)+'">Adicionar</button>')+'</div>';
  },show,'Nenhum jogador encontrado.');$('searchRows').onclick=action(async ev=>{const b=ev.target.closest('[data-add-player]');if(!b)return;b.disabled=true;try{await socialAction('friend',b.dataset.addPlayer);show(page)}finally{b.disabled=false}})}
  show(0);
 });

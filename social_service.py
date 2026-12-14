@@ -77,7 +77,12 @@ def blocked(db,uid,target):
     return db.execute('SELECT 1 FROM social_blocks WHERE (owner=? AND target=?) OR (owner=? AND target=?)',(uid,target,target,uid)).fetchone()
 
 
+def normalize(value):
+    return re.sub(r'^(?:id\s*:\s*|#)','',str(value).strip(),flags=re.I).strip().lower()
+
+
 def resolve(db,uid,target):
+    target=normalize(target)
     row=db.execute('SELECT id FROM users WHERE id=? OR name=? COLLATE NOCASE ORDER BY id=? DESC LIMIT 1',(target,target,target)).fetchone()
     if not row or row[0]==uid or blocked(db,uid,row[0]):
         raise ValueError('Jogador indisponível.')
@@ -88,7 +93,7 @@ def extra(db,op,d,me):
     uid=me['id']
     target=str(d.get('target',''))
     if op=='search':
-        term=str(d.get('query','')).strip()
+        term=normalize(d.get('query',''))
         if not re.fullmatch(r'[A-Za-z0-9_]{2,16}',term):raise ValueError('Informe ao menos dois caracteres do nome ou ID.')
         return [dict(r) for r in db.execute("""
             SELECT u.id,u.name FROM users u WHERE u.id<>? AND (u.id=? OR substr(u.name,1,length(?))=? COLLATE NOCASE)

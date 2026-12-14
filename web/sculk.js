@@ -3,7 +3,7 @@ function stage(){
  const c=document.createElement('canvas');c.className='wardenStage';c.width=innerWidth;c.height=innerHeight;document.body.append(c);return c
 }
 function worldTarget(id){return document.querySelector('.worldPlay[data-id="'+CSS.escape(id)+'"]')}
-function sculkSignal(id){
+function sculkSignal(id){if(globalThis.egcScenes?.()===false)return;
  const tile=worldTarget(id);if(!tile)return;
  tile.scrollIntoView({block:'nearest'});
  if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
@@ -30,7 +30,7 @@ function wardenRun(id,animation){
  launchScene?.cancel();
  const tile=worldTarget(id);
  const finish=()=>api('warden-end',{id,animation}).catch(()=>{});
- if(!tile||matchMedia('(prefers-reduced-motion: reduce)').matches){finish();return}
+ if(globalThis.egcScenes?.()===false||!tile||matchMedia('(prefers-reduced-motion: reduce)').matches){finish();return}
  tile.scrollIntoView({block:'nearest'});
  const canvas=stage(),g=canvas.getContext('2d'),start=performance.now();
  const {model,tex,node,sound,smoke,chicken}=voxel;
