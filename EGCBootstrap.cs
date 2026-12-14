@@ -8,14 +8,6 @@ using System.Threading;
 using System.Windows.Forms;
 internal static class Bootstrap {
   const string Edition="DEV";
-  static void CleanDir(string dir){
-    if(!Directory.Exists(dir))return;
-    try{
-      foreach(var f in Directory.GetFiles(dir,"*",SearchOption.AllDirectories))
-        try{File.SetAttributes(f,FileAttributes.Normal);}catch{}
-      Directory.Delete(dir,true);
-    }catch{}
-  }
   [STAThread] static void Main(string[] args){
     try {
       string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"EGCLauncher-Binaries",Edition);
@@ -43,17 +35,9 @@ internal static class Bootstrap {
                   }
                 }
                 File.WriteAllText(Path.Combine(temp,".ready"),id);
-                for(int i=0;i<15;i++){
-                  try{
-                    if(Directory.Exists(final))CleanDir(final);
-                    Directory.Move(temp,final);
-                    break;
-                  }catch{
-                    if(i==14)throw;
-                    Thread.Sleep(400);
-                  }
-                }
-              }finally{CleanDir(temp);}
+                if(Directory.Exists(final))Directory.Delete(final,true);
+                Directory.Move(temp,final);
+              }finally{if(Directory.Exists(temp))Directory.Delete(temp,true);}
             }
           }finally{if(owned)gate.ReleaseMutex();}
         }

@@ -1,0 +1,92 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>EGC · Painel editorial</title><style>*{box-sizing:border-box}body{margin:0;background:#151419;color:#f0edf2;font:15px system-ui}main{max-width:860px;margin:4vh auto;padding:24px}h1{font-size:36px;margin:0}h2{font-size:18px}form,section{display:grid;gap:10px;background:#232129;border:1px solid #403c48;padding:20px;border-radius:14px;margin:12px 0}label{display:grid;gap:4px}button,select,input,textarea{background:#17151c;color:#eee;border:1px solid #51495b;border-radius:6px;padding:8px}button{cursor:pointer}button[type=submit]{background:#c0e981;color:#19210e;font-weight:bold}fieldset{display:flex;gap:8px;border:0;padding:0}#message{color:#c0e981}nav{display:flex;gap:6px;margin:18px 0}nav [aria-pressed=true]{border-color:#b9de82;color:#d4f7a5}main{max-width:1120}#framing{grid-template-columns:minmax(220px,1fr) minmax(340px,1.85fr);align-items:start;column-gap:24px}#framing>*{grid-column:1}#framing #scenePreview{grid-column:2;grid-row:2/10;position:sticky;top:16px;display:grid;height:auto;aspect-ratio:16/9;grid-template-rows:1fr var(--notes,20%);gap:5px;background:#141218;padding:8px;border-radius:12px}#scenePreview #artPreview{aspect-ratio:auto!important;height:100%;min-height:0;border-radius:7px}#artPreview>img,#artPreview>video{position:absolute;inset:0}#previewContent{position:absolute;display:grid;gap:5px;cursor:grab;max-width:94%;padding:6px;color:white;text-shadow:0 1px 4px black}#previewContent small{background:#bde877;color:#182013;padding:4px 10px;border-radius:4px;width:max-content;text-shadow:none}#previewPlayer,#previewNotes{display:grid;place-items:center;background:#302a37;border-radius:7px;font-size:12px;overflow:hidden}#previewNotes{grid-column:1/-1}#ranges,.layoutFields{display:grid;gap:10px}#framing label{font-size:13px}#framing input[type=range]{width:100%;accent-color:#bde877}#artStatus{min-height:1em}main [hidden]{display:none!important}@media(max-width:760px){#framing{display:flex;flex-direction:column}#framing>*{width:100%}#framing #scenePreview{position:static;order:0}} </style><main><h1>EGC Admin Hub</h1><p id="environment" style="color:#bde877;font-weight:600">Servidor EGC · 0.2.10</p><nav><button type="button" id="layoutTab" aria-pressed="true">Design da instância</button> <button type="button" id="editorTab" aria-pressed="false">Publicações</button></nav><section><label>Chave do administrador<input id="key" type="password" autocomplete="off"></label><button id="load">Carregar publicações</button><select id="list" aria-label="Publicações"></select></section><form id="editor"><h2>Publicação</h2><label>Tipo<select name="kind"><option value="banner">Imagem do carrossel</option><option value="note">Nota de atualização</option><option value="mail">Notificação</option><option value="news">Novidade</option></select></label><label>Título<input name="title" required maxlength="120"></label><label>Descrição<textarea name="body" rows="3" maxlength="8000"></textarea></label><label>URL HTTPS da imagem<input name="media" type="url"></label><label id="pack">ID da instância<input name="packId"></label><label id="dest">Destino<select id="type"><option value="">Sem ação</option><option value="https">Link HTTPS</option><option value="pack">Instância</option><option value="home">Início</option><option value="settings">Configurações</option></select><input id="target" hidden></label><label id="order">Ordem no carrossel<input name="order" type="number" min="0" max="9999" value="0"></label><label><span><input name="notify" type="checkbox"> Enviar à caixa de notificações</span></label><fieldset><button type="submit">Salvar</button><button type="button" id="remove">Excluir</button></fieldset></form><p id="message" role="status"></p><form id="framing"><h2>Design da instância <small> · EGC 0.2.10</small></h2><button type="button" id="getArt">Carregar instâncias</button><label>Instância<select id="artPack"></select></label><button id="maintenance" type="button" role="switch" aria-checked="false" disabled>Manutenção</button><label>Imagem ou vídeo HTTPS<input name="wallpaper" type="url"></label><label>Tipo<select name="wallpaperType"><option value="image">Imagem</option><option value="video">Vídeo</option></select></label><label>Ajuste<select name="wallpaperFit"><option value="contain">Encaixar</option><option value="cover">Preencher</option><option value="art">Arte</option></select></label><label>Fundo<input name="wallpaperBackground" type="color" value="#17161c"></label><fieldset style="grid-column:1/-1;min-width:0;border:1px solid #454a44;border-radius:12px"><legend>Galeria da instância</legend><p>Até 12 mídias. Fotos até 12 MiB e vídeos MP4 até 150 MiB cada. Salve o design para publicar.</p><input id="artFiles" multiple type="file" accept="image/png,image/jpeg,image/webp,video/mp4"><div style="display:flex;gap:8px"><input type="url" id="yt" placeholder="Link do YouTube" style="flex:1"><button type="button" id="addVideo">Adicionar vídeo</button></div><ol id="galleryItems"></ol><small id="mediaStatus" role="status"></small></fieldset><div id="scenePreview"><div id="artPreview" style="position:relative;overflow:hidden;aspect-ratio:2.1;background:#17161c"><img alt="" style="width:100%;height:100%"><div id="previewContent" draggable="true" title="Arraste para reposicionar"><b></b><span id="previewDescription"></span><small>Jogar</small></div></div><div id="previewPlayer">Jogador</div><div id="previewNotes">Notas da atualização</div></div><div class="layoutFields"><label>Posição de título e botões<select name="contentAnchor"><option value="bottom-left">Inferior esquerda</option><option value="bottom-right">Inferior direita</option><option value="top-left">Superior esquerda</option><option value="top-right">Superior direita</option><option value="center">Centro</option></select></label><label>Painel do jogador<select name="profileSide"><option value="right">Direita</option><option value="left">Esquerda</option></select></label><label><span><input type="checkbox" name="frameLocked" checked> Reservar espaço para as notas mesmo quando vazias</span></label></div><div id="ranges"></div><button type="button" id="revertLayout">Desfazer alterações desta edição</button><button type="submit">Salvar design</button><p role="status" id="artStatus"></p></form></main><script>
+if(location.port==='37648')document.getElementById('environment').textContent='Teste local · 0.2.10 · As alterações ficam neste PC';
+if(location.port==='37649')document.getElementById('environment').textContent='Azure · 0.2.10 · As alterações afetam os jogadores';
+const el=id=>document.getElementById(id),form=el('editor'),field=n=>form.elements.namedItem(n);let items=[],selected='';
+function visibility(){const banner=field('kind').value==='banner';el('pack').hidden=field('kind').value!=='note';el('dest').hidden=el('order').hidden=!banner;el('target').hidden=!['pack','https'].includes(el('type').value);el('target').placeholder=el('type').value==='pack'?'ID da instância':'https://';field('media').required=banner;field('body').required=!banner}
+function pick(){selected=el('list').value;const n=items.find(i=>i.id===selected)||{};form.reset();for(const k of ['kind','title','body','media','packId','order'])if(n[k]!=null)field(k).value=n[k];field('notify').checked=!!n.notify;const d=n.destination||'';el('type').value=d.startsWith('https:')?'https':d.startsWith('pack:')?'pack':d;el('target').value=d.replace(/^pack:/,'');visibility()}
+async function run(operation,doc={}){try{const r=await fetch('/editorial',{method:'POST',headers:{Authorization:'Bearer '+el('key').value,'Content-Type':'application/json'},body:JSON.stringify({operation,...doc})}),v=await r.json();if(!r.ok)throw Error(v.error);items=v;el('list').replaceChildren(new Option('Nova publicação',''),...items.map(n=>new Option(n.title,n.id)));if(items.some(i=>i.id===selected))el('list').value=selected;pick();el('message').textContent=operation==='editorial-list'?'Publicações carregadas.':'Alteração salva.'}catch(e){el('message').textContent=e.message}}
+el('load').onclick=()=>run('editorial-list');el('list').onchange=pick;el('type').onchange=field('kind').onchange=visibility;form.onsubmit=e=>{e.preventDefault();const previous=items.find(n=>n.id===selected)||{};const o={...previous,...Object.fromEntries(new FormData(form))};if(o.kind==='banner')o.mediaType='image';o.notify=field('notify').checked;o.destination=el('type').value==='pack'?'pack:'+el('target').value.trim():el('type').value==='https'?el('target').value.trim():el('type').value;if(selected)o.id=selected;run('editorial-save',o)};el('remove').onclick=()=>{if(selected&&confirm('Excluir esta publicação?'))run('editorial-remove',{id:selected})};visibility();
+</script><script>
+(()=>{const f=document.querySelector('#framing'),sel=document.querySelector('#artPack'),preview=document.querySelector('#artPreview');let docs=[];
+for(const [name,title] of [['titleAlign','Alinhamento do título'],['descriptionAlign','Alinhamento da descrição'],['buttonsAlign','Alinhamento dos botões']]){
+ const label=document.createElement('label'),input=document.createElement('select');label.textContent=title;input.name=name;
+ for(const [v,t] of [['inherit','Seguir grupo'],['start','Esquerda'],['center','Centro'],['end','Direita']])input.add(new Option(t,v));label.append(input);f.querySelector('.layoutFields').append(label);
+}
+const defaults={wallpaperZoom:100,wallpaperX:50,wallpaperY:50,cropTop:0,cropRight:0,cropBottom:0,cropLeft:0,notesHeight:145,profileWidth:24,avatarScale:115};
+for(const [k,title] of Object.entries({wallpaperZoom:'Escala',wallpaperX:'Posição horizontal',wallpaperY:'Posição vertical',cropTop:'Corte superior',cropRight:'Corte direito',cropBottom:'Corte inferior',cropLeft:'Corte esquerdo',notesHeight:'Altura reservada às notas (px)',profileWidth:'Largura do painel do jogador (%)',avatarScale:'Escala do jogador (%)'})){const label=document.createElement('label');label.textContent=title;const i=document.createElement('input');Object.assign(i,{type:'range',name:k,min:k==='wallpaperZoom'?25:0,max:k==='wallpaperZoom'?250:k.startsWith('crop')?45:100,value:defaults[k]});if(k==='notesHeight'){i.min=100;i.max=200}else if(k==='profileWidth'){i.min=20;i.max=34}else if(k==='avatarScale'){i.min=80;i.max=140}
+ const out=document.createElement('output');out.dataset.for=k;label.append(i,out);f.querySelector('#ranges').append(label)}
+function place(o){
+ const scene=el('scenePreview'),content=el('previewContent'),player=el('previewPlayer');
+ const left=o.profileSide==='left',w=o.profileWidth+'%';
+ scene.style.gridTemplateColumns=left?w+' 1fr':'1fr '+w;preview.style.gridColumn=left?'2':'1';player.style.gridColumn=left?'1':'2';preview.style.gridRow=player.style.gridRow='1';
+ const doc=docs.find(v=>v.id===sel.value)||{};
+ content.firstElementChild.textContent=doc.name||'Instância';
+ const a=o.contentAnchor;content.style.left=a==='center'?'50%':a.endsWith('right')?'auto':'4%';content.style.right=a.endsWith('right')?'4%':'auto';content.style.top=a==='center'?'50%':a.startsWith('top')?'5%':'auto';content.style.bottom=a.startsWith('bottom')?'5%':'auto';content.style.transform=a==='center'?'translate(-50%,-50%)':'none';
+ const custom=[o.titleAlign,o.descriptionAlign,o.buttonsAlign].some(v=>v!=='inherit');
+ if(custom){content.style.left='4%';content.style.right='4%';content.style.transform=a==='center'?'translateY(-50%)':'none'}
+ el('previewDescription').textContent=(doc.description||'').slice(0,70);
+ for(const [i,key] of ['titleAlign','descriptionAlign','buttonsAlign'].entries())content.children[i].style.justifySelf=o[key]==='inherit'?(a.endsWith('right')?'end':a==='center'?'center':'start'):o[key];
+ player.style.fontSize=Number(o.avatarScale)*.12+'px';scene.style.setProperty('--notes',f.elements.frameLocked.checked||doc.log?o.notesHeight/720*100+'%':'0px');
+ for(const out of f.querySelectorAll('output'))out.value=o[out.dataset.for];
+}
+function draw(){const o=Object.fromEntries(new FormData(f)),tag=o.wallpaperType==='video'?'VIDEO':'IMG';place(o);let im=preview.firstElementChild;if(im.tagName!==tag){im=document.createElement(tag);im.style.cssText='width:100%;height:100%';preview.firstElementChild.replaceWith(im);im.muted=true;im.loop=true;im.autoplay=true}if(im.getAttribute('src')!==o.wallpaper){if(o.wallpaper)im.src=o.wallpaper;else im.removeAttribute('src')}preview.style.background=o.wallpaperBackground;im.style.objectFit=o.wallpaperFit==='cover'?'cover':'contain';im.style.objectPosition=im.style.transformOrigin=o.wallpaperX+'% '+o.wallpaperY+'%';im.style.transform='scale('+o.wallpaperZoom/100+')';im.style.clipPath='inset('+['Top','Right','Bottom','Left'].map(k=>o['crop'+k]+'%').join(' ')+')'}
+const maintenance=document.querySelector('#maintenance');
+function status(o){
+ const on=!!o.maintenance||o.serverStatus==='maintenance';
+ maintenance.disabled=!o.id;maintenance.setAttribute('aria-checked',String(on));
+ maintenance.style.background=on?'#ffc979':'#b5ec70';
+ maintenance.textContent=on?'Em manutenção · Liberar acesso':'Ativar manutenção';
+}
+maintenance.onclick=async()=>{
+ const id=sel.value,enabled=maintenance.getAttribute('aria-checked')!=='true';
+ maintenance.disabled=true;
+ const out=document.querySelector('#artStatus');
+ try{
+  const r=await fetch('/wallpaper',{method:'POST',headers:{Authorization:'Bearer '+el('key').value,'Content-Type':'application/json'},body:JSON.stringify({operation:'maintenance',id,enabled})});
+  const data=await r.json();if(!r.ok)throw Error(data.error);
+  docs=data;out.textContent=enabled?'Manutenção ativada. Novas entradas estão suspensas.':'Acesso liberado.';
+ }catch(e){out.textContent=e.message}finally{status(docs.find(d=>d.id===sel.value)||{})}
+};
+let gallery=[];
+const files=el('artFiles'),feedback=el('mediaStatus');
+function renderGallery(){
+ el('galleryItems').replaceChildren(...gallery.map((m,i)=>{
+  const li=document.createElement('li'),del=document.createElement('button');
+  li.style.overflowWrap='anywhere';
+  li.textContent=({video:'MP4',image:'Foto',youtube:'YouTube'})[m.kind]+' · '+(m.src.startsWith('/packs/media/')?m.src.slice(13,24)+'…':m.src)+' ';
+  del.type='button';del.textContent='Remover';del.onclick=()=>{gallery.splice(i,1);renderGallery()};li.append(del);return li
+ }))
+}
+el('addVideo').onclick=()=>{
+ const src=el('yt').value.trim();
+ if(!src||gallery.length>=12||!/^https:\/\/(?:(?:www\.|m\.)?youtube\.com|youtu\.be)\//i.test(src)){feedback.textContent='Confira o link e o limite de 12 mídias.';return}
+ gallery.push({src,kind:'youtube'});el('yt').value='';feedback.textContent='';renderGallery()
+};
+files.onchange=async()=>{
+ const batch=Array.from(files.files),current=gallery;
+ if(!sel.value||gallery.length+batch.length>12){feedback.textContent='Selecione uma instância e use até 12 mídias.';files.value='';return}
+ const controls=[files,sel,el('getArt'),el('revertLayout'),el('addVideo'),f.querySelector('[type=submit]')];
+ controls.forEach(b=>b.disabled=true);
+ try{
+  for(const file of batch){
+   if(file.size>(file.type==='video/mp4'?150:12)*1048576)throw Error('Arquivo grande demais. '+file.name);
+   feedback.textContent='Enviando '+file.name+'…';
+   const r=await fetch('/upload-media',{method:'POST',headers:{Authorization:'Bearer '+el('key').value},body:file});
+   const value=await r.json();if(!r.ok)throw Error(value.error);
+   if(current!==gallery)throw Error('A instância mudou durante o envio.');
+   current.push(value);renderGallery()
+  }
+  feedback.textContent='Envio concluído. Salve o design para publicar.'
+ }catch(e){feedback.textContent=e.message}
+ finally{controls.forEach(b=>b.disabled=false);files.value=''}
+};
+function pick(){const o=docs.find(d=>d.id===sel.value)||{};gallery=[...(o.gallery||[])];feedback.textContent='';el('yt').value='';renderGallery();status(o);for(const [k,v] of Object.entries({...defaults,titleAlign:'inherit',descriptionAlign:'inherit',buttonsAlign:'inherit',contentAnchor:'bottom-left',profileSide:'right',wallpaper:'',wallpaperBackground:'#17161c',wallpaperType:'image',wallpaperFit:'contain'}))f.elements[k].value=o[k]??v;f.elements.frameLocked.checked=o.frameLocked!==false;draw()}
+async function request(save){try{const id=sel.value,r=await fetch('/wallpaper',{method:'POST',headers:{Authorization:'Bearer '+document.querySelector('#key').value,'Content-Type':'application/json'},body:JSON.stringify({...Object.fromEntries(new FormData(f)),operation:save?'save':'list',gallery,frameLocked:f.elements.frameLocked.checked,id})});const v=await r.json();if(!r.ok)throw Error(v.error);docs=v;sel.replaceChildren(...v.map(d=>new Option(d.name,d.id)));if(id)sel.value=id;pick();document.querySelector('#artStatus').textContent=save?'Enquadramento salvo.':'Instâncias carregadas.'}catch(e){document.querySelector('#artStatus').textContent=e.message}}
+
+function tab(layout){f.hidden=!layout;form.hidden=layout;el('load').hidden=el('list').hidden=el('message').hidden=layout;el('layoutTab').setAttribute('aria-pressed',layout);el('editorTab').setAttribute('aria-pressed',!layout)}
+el('layoutTab').onclick=()=>tab(true);el('editorTab').onclick=()=>tab(false);tab(true);
+el('revertLayout').onclick=pick;preview.ondragover=e=>e.preventDefault();el('previewContent').ondragstart=e=>e.dataTransfer.setData('text/plain','content');
+preview.ondrop=e=>{e.preventDefault();if(e.dataTransfer.getData('text/plain')!=='content')return;const box=preview.getBoundingClientRect(),x=(e.clientX-box.x)/box.width,y=(e.clientY-box.y)/box.height;f.elements.contentAnchor.value=Math.abs(x-.5)<.18&&Math.abs(y-.5)<.2?'center':(y<.5?'top':'bottom')+'-'+(x<.5?'left':'right');draw()};
+pick();sel.onchange=pick;f.oninput=draw;f.onsubmit=e=>{e.preventDefault();request(true)};document.querySelector('#getArt').onclick=()=>request(false);
+})();
+</script></html>

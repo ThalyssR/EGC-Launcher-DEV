@@ -58,6 +58,17 @@ internal sealed class EGCWindow : Form {
                     if(msg=="\"window-close\"")Close();
                     if(msg=="\"window-drag\""){ReleaseCapture();SendMessage(Handle,0xA1,(IntPtr)2,IntPtr.Zero);}
                 };
+                // WebView2 also plays detached Audio objects and embedded video.
+                bool foreground = Form.ActiveForm==this;
+                Action syncSound=delegate {
+                    if (!view.IsDisposed && view.CoreWebView2!=null)
+                        core.IsMuted=!foreground || !Visible || WindowState==FormWindowState.Minimized || initiallyHidden;
+                };
+                Activated+=delegate {foreground=true;syncSound();};
+                Deactivate+=delegate {foreground=false;syncSound();};
+                VisibleChanged+=delegate {syncSound();};
+                Resize+=delegate {syncSound();};
+                syncSound();
                 core.Navigate(origin.AbsoluteUri); loaded=true; if(initiallyHidden)Hide(); Opacity=1;
             } catch(Exception e) { MessageBox.Show("Falha ao abrir WebView2: "+e.Message,"EGC Launcher"); shutdown=true; Close(); }
         };
