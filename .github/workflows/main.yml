@@ -1,4 +1,3 @@
-
 name: EGC Launcher DEV CI
 
 on:
@@ -38,7 +37,7 @@ jobs:
         run: python -m pip install -r requirements.txt
 
       - name: Verificar sintaxe
-        run: python -m compileall -q .
+        run: python -m compileall -q -x "^\.[/\\](python|venv|\.venv|env|components|runtime)" .
 
       - name: Executar testes
         run: python -m unittest discover -s . -p "test_*.py" -v
@@ -46,6 +45,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+
       - name: Verificar interface, efeitos e integracao
         shell: pwsh
         run: |
@@ -108,7 +108,6 @@ jobs:
             "$hash  $($_.Name)" | Set-Content "$($_.FullName).sha256" -Encoding ascii
           }
 
-
       - name: Disponibilizar arquivos
         uses: actions/upload-artifact@v4
         with:
@@ -116,7 +115,6 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 30
-
 
   publish:
     needs: build
@@ -132,6 +130,7 @@ jobs:
         with:
           name: EGC-Launcher-DEV-Build
           path: dist
+
       - name: Conferir integridade dos arquivos finais
         shell: bash
         run: |

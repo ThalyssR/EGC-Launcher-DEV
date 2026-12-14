@@ -64,6 +64,10 @@ def allowed(path):
 def checksum(path):
     with path.open('rb') as f:return hashlib.file_digest(f,'sha256').hexdigest()
 
+def inside(base,target):
+    root=base.resolve()
+    return not target.is_symlink() and not target.parent.is_symlink() and target.resolve().is_relative_to(root)
+
 def files(app,action,d):
     if action=='offer':
         key=d['id']
@@ -73,7 +77,7 @@ def files(app,action,d):
         for sub in ('resourcepacks','shaderpacks','mods'):
             for f in sorted((game/sub).glob('*')):
                 rel=sub+'/'+f.name
-                if not f.is_file() or not allowed(rel) or f.resolve()!=f.absolute():continue
+                if not f.is_file() or not allowed(rel) or not inside(game,f):continue
                 rows.append(dict(path=rel,size=f.stat().st_size,sha=checksum(f)))
         if len(rows)>500 or sum(r['size'] for r in rows)>2**31:raise ValueError('Pacote da party muito grande.')
         app.share=(game,rows,uuid.uuid4().hex)
@@ -83,7 +87,7 @@ def files(app,action,d):
         if token!=d['token']:raise ValueError('Convite expirado.')
         row=rows[int(d['index'])]
         f=game/row['path']
-        if f.resolve()!=f.absolute():raise ValueError('Caminho inválido.')
+        if not inside(game,f):raise ValueError('Caminho inválido.')
         with f.open('rb') as stream:
             stream.seek(int(d['offset']))
             return {'chunk':base64.b64encode(stream.read(BLOCK)).decode()}
@@ -101,7 +105,7 @@ def files(app,action,d):
         if old and old.get('partySource')!=d['leader']:raise ValueError('Conflito com uma instância local.')
         if app.job['phase'] not in ('idle','error'):raise ValueError('Encerre a instância atual.')
         game=directory(app,key)
-        if game.resolve()!=game.absolute():raise ValueError('Pasta inválida.')
+        if game.is_symlink():raise ValueError('Pasta inválida.')
         if w['executor']=='java':
             if w['minecraft'] not in app.survival_versions(w['loader']):raise ValueError('Versão indisponível.')
             if w['loader']!='vanilla' and w['loaderVersion'] not in loader_list(app,w['loader'],w['minecraft']):raise ValueError('Carregador inválido.')
@@ -111,11 +115,11 @@ def files(app,action,d):
         pending=[]
         for i,row in enumerate(rows):
             f=game/row['path']
-            if f.resolve()!=f.absolute():raise ValueError('Link externo inválido.')
+            if not inside(game,f):raise ValueError('Link externo inválido.')
             if not f.is_file() or f.stat().st_size!=row['size'] or checksum(f)!=row['sha']:pending.append(i)
         folder=game.parent/'incoming'
         folder.mkdir(parents=True,exist_ok=True)
-        if folder.resolve()!=folder.absolute():raise ValueError('Pasta inválida.')
+        if not inside(game.parent,folder):raise ValueError('Pasta inválida.')
         token=uuid.uuid4().hex
         app.incoming=(token,game,item,rows,pending,old)
         return dict(token=token,item=item,pending=pending)
@@ -145,7 +149,7 @@ def files(app,action,d):
             for rel in set((old or {}).get('synced',[]))|{r['path'] for r in rows}:
                 if not allowed(rel):raise ValueError('Caminho inválido.')
                 f=game/rel
-                if f.resolve()!=f.absolute():raise ValueError('Pasta inválida.')
+                if not inside(game,f):raise ValueError('Pasta inválida.')
                 if f.exists() and not any(r['path']==rel and not (folder/(token+'-'+str(i))).exists() for i,r in enumerate(rows)):
                     b=saved/rel;b.parent.mkdir(parents=True,exist_ok=True)
                     f.rename(b);moved.append((b,f))
