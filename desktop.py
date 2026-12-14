@@ -867,6 +867,16 @@ def main():
         PORT=37645 if sessions.slot==1 else 37646
         ORIGIN=f'http://127.0.0.1:{PORT}'; REDIRECT=ORIGIN+'/oauth/callback'
         with sessions.transaction(): app=Desktop(sessions)
+        if sessions.slot == 1 and '--headless' not in sys.argv:
+            def auto_update():
+                try:
+                    if app.api('check-update', {}).get('version'):
+                        with app.lock:
+                            if not app.exiting and not app.worker_active and app.job['phase'] == 'idle':
+                                app.api('update', {})
+                except (ValueError, OSError):
+                    pass  # Offline or another session is open.
+            threading.Thread(target=auto_update, daemon=True).start()
         run_session(app,sessions)
     finally: sessions.close()
     if app.restarting: subprocess.Popen([sys.executable,str(BASE/'launcher.pyw')])
